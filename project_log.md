@@ -3549,6 +3549,226 @@ cleared by the 2026-08-14 entry above):
 
 # Investigations
 
+## The Steinel's identity and settings, before a Bluetooth firmware attempt — 2026-11-17
+
+This is a read-only snapshot of d0, taken after the power cycle below and
+before the operator tried to reach the unit over Bluetooth. A firmware update
+may return settings to factory, so this is the record to restore from.
+
+**Identity,** read with `devinfo 0`:
+
+| Field | Value |
+|---|---|
+| GTIN | `03 A5 25 F1 65 58`, which is 4007841064280: HF 360 II DALI-2 IPD UP |
+| Firmware | 1.2 |
+| Hardware | 1.0 |
+| Identification | `05 25 9F 98 06 8F E1 90` |
+
+**Settings:**
+
+| Setting | Value |
+|---|---|
+| Short address | d0 |
+| Instances 0–3 | Scheme device-instance, priority 4. Groups as in `instances 0` above |
+| Instance 1, occupancy | Report timer 30, hold timer 3, deadtime 10, event-filter0 `0x07` |
+| Instance 0, light | Report timer 3, hysteresis 5, deadtime 20, hysteresis-min 20 |
+| Bank 2 | `0x00`=`0D`, lock `FF`, type `6B` (107). Offsets `0x04`–`0x05` read `FF FF` and `0x06`–`0x0D` read `64`, all factory default |
+| Bank 3, offset `0x03` | `01`: Bluetooth is active only while the short address is MASK |
+
+**Bluetooth is off while the unit holds d0.**
+
+- Steinel's DALI-2 Interface Description V1.5, section 7.1, defines the
+  Bank 3 setting. `0x00` keeps Bluetooth always off. `0x01`, the factory
+  value, keeps it on only while unaddressed. `0x02` keeps it always on.
+- The setting exists on type 100 and above, and this unit is type 107.
+- `steinel_bank2_reference.md` says the apps "will not discover the 064280".
+  At `0x01` on an addressed unit, they could not have found it.
+- Unverified: whether setting `0x02` makes the unit visible, and whether it
+  takes effect without a power cycle.
+
+**Shell limit.** `devmem read` caps a read at 5 bytes, where
+`dali_commands.md` says 16. A read across an offset that answers NO, such as
+`0x01`, stops at that offset with a timeout.
+
+## A bus power cycle clears the Steinel hang — 2026-11-17
+
+This follows *The Steinel's measurements freeze while its DALI side stays
+healthy*, below, and answers its first open item. The 2k DEBUG log ran across
+the whole cut.
+
+**Before the cut: the lamps' failure level went to MASK.** a0–a4 all read
+SYSTEM FAILURE LEVEL 254 and POWER ON LEVEL 254. At 254 the corridor would
+have gone to full for the length of the cut, with people asleep on the floor.
+The operator agreed to the change.
+
+- The write was `config-dtr0 g0 set-failure-dtr0 255`, then `config g0
+  save-persistent`.
+- Each lamp then read failure level 255 and `actual` 0. Nothing visible
+  changed.
+- **The bus is left in that state.** a0–a4 hold failure level 255, and their
+  power-on level is still 254.
+
+**The cut.** The operator cut DALI power only, at about 00:41, for about 10 s.
+
+| Time | Log |
+|---|---|
+| 00:40:59.119 | Last hung heartbeat, `inst=0 evt=1023`. Heartbeats so far fell at x.11–x.12 s |
+| 00:41:03.141 | `DALI bus stuck`, then `phy_tx failed: 2`. `Bus Status` read `Bus stuck (1 total)` |
+| 00:41:10.592 | First frame after the bus returned: `inst=0 evt=1023` |
+| 00:41:10.670 | `inst=1 evt=12`, then `DALI bus recovered after 1 fault(s)`. `Bus Status` read `OK (1 past fault)` |
+| 00:41:13.6, 16.6, 19.6, 22.6 | `inst=0 evt=1023`, on a new phase. The lux poll at 00:41:18 read 655 |
+| 00:41:24.147 | `inst=0 evt=2`, the first normal payload |
+| 00:41:26.155 onward | `evt=1` and `evt=3` every 3 s, at x.15–x.18 s. The lux poll at 00:41:48 read 2 lx |
+| 00:41:31.626 | `inst=1 evt=11`, then `Present + Moving`. The corridor automation sent level 85 to group 0 |
+| 00:41:43 | Temperature 20.9 °C and humidity 36 %, the first changes since about 20:10 |
+| 00:42:09.610 | `inst=1 evt=8`, then `Unoccupied` |
+
+- Temperature and humidity polls run every 60 s, so none landed in the first
+  seconds after power-up.
+- No all-ones reading of either was seen this time, unlike 2026-09-13.
+
+**After the cut, read-only:**
+
+- `instances 0` was identical to before the cut.
+- `occ-report-timer` read 30 and `occ-hold-timer` read 3.
+- All four input values were live.
+- QUERY DEVICE STATUS read `0x20`. It already read that before the cut, so it
+  says nothing here.
+- a0–a4 answered with failure level 255 and `actual` 85.
+- Against the snapshot taken just before the cut, the counters moved as
+  follows:
+  - bus-idle fails 0 → 1
+  - RX glitch drops 41 → 327
+  - malformed frames 4 → 5
+  - undecodable 3 → 4
+  - reply timeouts 1572 → 1584
+  - TX retries 787 → 793
+
+**Reading:**
+
+- **A 10 s cut of bus power clears the hang.** The Steinel came back on d0
+  with its settings intact.
+- **Light reads full scale before the first measurement too.** For 14 s after
+  the bus returned, the light channel reported full scale, then real values.
+  The heartbeat changed phase when the bus returned, which suggests the DALI
+  side restarted. So full scale is also what the channel reports before its
+  first measurement after power-up. The hung state therefore looks like a
+  light channel that never got a measurement. That is inference.
+- **The ESP32 handled the bus-only power cycle without help.** This is the
+  first one observed on 2k. `bus_fault` reported the outage as a stuck bus, at
+  the first transmit that found the bus low, about 3 s into the cut. It
+  recovered on the first frame after the bus returned.
+
+**Still open:** whether to keep failure level 255 or restore 254, plus the
+second and third open items of the entry below.
+
+## The Steinel's measurements freeze while its DALI side stays healthy — found 2026-11-16
+
+Supersedes nothing. On 2026-11-16 the operator walked through the 2k corridor
+for several minutes and the lights did not respond. The unit was examined the
+same night, read-only, before its power reset: 2026-11-17 00:20–00:28. The
+sources were Home Assistant history and statistics, the 2k DEBUG log, and
+queries over the TCP shell. 2k ran `5b88772`, built 2026-11-12 20:53. Nothing
+addressed gear, and nothing quiesced.
+
+**Timeline from Home Assistant, 2026-11-16, local time:**
+
+| Time | Last change |
+|---|---|
+| 19:30:37 | Occupancy `Present + Moving`, the last detection |
+| 19:31:10 | Occupancy `Unoccupied`, the normal hold expiry; none since |
+| 20:01:41 | Humidity, to 37.0 %; none since |
+| 20:10:41 | Temperature, to 20.4 °C; none since |
+| 20:14:45 | Lux, 1.28 → 655.35, which is raw `0xFFFF`; none since |
+
+- Over the previous seven days, temperature changed 1699 times and humidity
+  2054 times. Four hours with no change is not an ordinary night.
+- The lux poll 30 s before 20:14:45 was normal.
+- Home Assistant sent nothing to the 2k bus between 19:36:10, when group 0
+  went off, and 20:20.
+
+**What the bus shows:**
+
+- **Polls are answered.** Lux reads `0xFF 0xFF`. Temperature and humidity
+  publish 20.4 °C and 37 % every 60 s.
+- **Events run on their healthy timers.**
+  - Instance 0 sent 76 events in 227 s, one every 3.0 s.
+  - Instance 1 sent 7 events in 227 s, one every 30 s, each `0x00840C`
+    (`evt=12`).
+  - Both cadences, and the instance 1 frame, match the idle capture of
+    2026-09-04.
+  - The instance 0 payload does not. Its `event_information` is `0x3FF`. The
+    2026-09-04 capture and the 2026-10-01 log both show `0x001`.
+- **`instances 0` matches the record.** Types, resolutions, schemes,
+  priorities and groups are as recorded. Instance status reads `0x02`, `0x02`,
+  `0x00`, `0x00`, the same as the baseline. QUERY INSTANCE ERROR gets no reply
+  from any instance.
+- **Device-level queries,** sent as `raw 01FExx len=24 wait`:
+
+  | Opcode | Query | Reply |
+  |---|---|---|
+  | `0x30` | DEVICE STATUS | `0x20`: power cycle seen, and nothing else |
+  | `0x31` | APPLICATION CONTROLLER ERROR | none |
+  | `0x32` | INPUT DEVICE ERROR | none |
+  | `0x3E` | OPERATING MODE | `0x00` |
+  | `0x40` | QUIESCENT MODE | none |
+  | `0x45` | POWER CYCLE NOTIFICATION | none |
+  | `0x48` | RESET STATE | none |
+
+  - `dali_protocol.md` sources `0x30` and `0x40`. The other opcodes are Part
+    103 as recalled, and their replies agree with the status byte's bits.
+  - This was the first QUERY DEVICE STATUS sent to the Steinel. Nothing here
+    clears power-cycle-seen, so `0x20` has no baseline.
+- **`stats` is clean.** Malformed frames 4, bus-idle fails 0, RX overflow 0,
+  queue drops 0. Reply timeouts did not move over a passive 20 s window.
+
+**Reading.** The Steinel's DALI side is healthy. It answers, keeps its report
+timers, is not quiescent, and reports no error at device or instance level.
+Its measurements have stopped:
+
+- The light channel reads full scale.
+- Temperature and humidity return the last values they had.
+- Occupancy reads 0, and its heartbeat is the healthy idle one. The bus
+  therefore cannot show that motion detection has stopped; only the walk did.
+
+That an acquisition path stalled behind a live DALI interface is inference.
+Nothing points at the ESP32:
+
+- The bus counters are clean.
+- The Steinel is not quiescent.
+- The 2026-09-13 episode below predates the 2026-11-12 build.
+
+**Earlier episodes.** Neither is recorded elsewhere in this log. Both come from
+Home Assistant's long-term statistics, as hourly max and min.
+
+- **2026-09-13, about seven hours, with the same signature as 2026-11-16.**
+  - Lux reached 655.35 in the 05:00 hour and held it through the 11:00 hour,
+    max equal to min.
+  - Over the same hours, temperature held at 20.7 and humidity at 55.5.
+  - Recovery came in the 12:00 hour. Lux recovered, while temperature touched
+    6548.5 (`0xFFFF`) and humidity 127.5 (`0xFF`). That is what a power-up
+    looks like before the first measurement, which fits a power reset.
+- **2026-10-03.** Lux reached 655.35 within the 15:00 hour only, while
+  temperature and humidity kept changing. It was either a single full-scale
+  reading or a short episode that cleared itself. Hourly statistics cannot
+  tell which.
+
+Across the 94 days of statistics, lux reached 655.35 on those three days and
+on no others. No other day's maximum exceeded 84.
+
+**Open:**
+
+- **The power reset.** Does lux, temperature and humidity come back through
+  all-ones, as on 2026-09-13?
+- **Does the Steinel restart itself?** Clear power-cycle-seen after the reset
+  with Part 103 RESET POWER CYCLE SEEN, a device-level send-twice command that
+  is not implemented here. Confirm its opcode first, because IDENTIFY DEVICE
+  sits beside it. If bit 5 is set at the next episode, the unit rebooted on its
+  own.
+- **Detection.** Nothing flags this state. *An input sensor holds its last
+  value* covers a device that stops answering, and this one answers. Lux at
+  655.35 is present in all three episodes and absent from every other day.
+
 ## A refresh can send a bus reading back as a command — found 2026-11-12
 
 Supersedes nothing. Seen on 2k during the bus session of the same date; see
