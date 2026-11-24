@@ -36,6 +36,171 @@ supersedes.
 
 # Verification history
 
+### Verified in CI on 2026-11-19 (the release job, from `68c1cd8`; `v3.2.0` released)
+
+The operator pushed `v3.2.0` and found no GitHub Release. None had ever been
+made by a workflow: `v2.0.0`, `v3.0.0` and `v3.1.0` were created by hand, each
+with its `CHANGELOG.md` section as the body. At the operator's request,
+`release-packaging.yml` gained a job that does the same once the tag has built.
+The tag's own copy of the workflow predates that job, so it was run by hand.
+
+- **Run 44518158036,** dispatched from `dev` at `68c1cd8` with `ref: v3.2.0`
+  and `release: true`. GitHub accepted the new input, although the default
+  branch's copy of the workflow does not declare it.
+- **The packaging job built `v3.2.0`** from an empty directory on the latest
+  ESPHome. The release job then published `v3.2.0` at 11:51:35Z, as Latest
+  and not a prerelease, under `github-actions[bot]`.
+- **The body is the tag's `## v3.2.0` section,** 194 lines, identical to the
+  section extracted locally.
+- **Before the push, a dry run with `gh` stubbed by local git** took four
+  cases:
+  - `v3.2.0` was released as Latest;
+  - `v3.1.0` would have been released with `--latest=false`;
+  - `v1.0.5-dev`, which has no `CHANGELOG.md`, was refused with a named error;
+  - `main` was refused as not a tag.
+
+  The extraction reproduces the published bodies of `v2.0.0`, `v3.0.0` and
+  `v3.1.0`, apart from trailing blank lines the hand-made bodies carry.
+
+Not covered:
+
+- a tag push, which runs the job from the tag's copy of the workflow; the
+  first is the next release;
+- on GitHub, the prerelease, not-Latest and already-exists branches.
+
+### Verified locally on 2026-11-19 (`v3.2.0` release prep, code at `b8b5269`)
+
+The checks `todo.md` lists for a release. The code is `b8b5269`, the `dev`
+head, on which CI's Host Tests, ESP-IDF Build and ESPHome Build passed. The
+release-prep change touches only documentation and the two pinned configs.
+The operator chose `v3.2.0` as a minor release. Nothing here touched a device
+or a bus.
+
+- **The ESPHome pin stays at 2026.11.0.** PyPI lists no later stable
+  release.
+- **35/35 host suites build and pass** with MSYS2 UCRT64.
+- **`dali_test.yaml` compiles on 2026.11.0 with no warning.** So does
+  `_local/dali-noshell.yaml`, the same config without its `shell:` block, in a
+  build directory of its own. That copy was regenerated from `dali_test.yaml`:
+  the old one predated two dispatch rules and the API key change.
+- **`dali-starter.yaml` validates** as a copy pointing at the working tree,
+  deleted afterwards. Its pin to `v3.2.0` fails `esphome config` until the tag
+  exists.
+
+**Memory, re-measured.** The README table is updated from this.
+
+| Segment | With `shell:` | Without | Region |
+|---|---|---|---|
+| Static DRAM | 143,724 B (79.5%) | 72,236 B (40.0%) | 180,736 B (`dram0_0_seg`) |
+| ↳ `.bss` | 127,736 B | 56,280 B | |
+| ↳ `.data` | 15,828 B | 15,796 B | |
+| ↳ `.noinit` | 160 B | 160 B | |
+| IRAM (`.text` + `.vectors`) | 78,967 B (60.2%) | 78,967 B (60.2%) | 131,072 B |
+| App image | 1,096,615 B (59.8%) | 945,363 B (51.5%) | 1,835,008 B |
+
+- **Both columns grew about 810 B since `v3.1.0`:** 816 B with the shell and
+  808 B without. That is the dispatch pool, the light's echo profile, and
+  ESPHome 2026.11.0's own 88 B, as the entries of 2026-11-12 and of this date
+  itemise.
+- **The shell costs 71,488 B of RAM and 151,252 B of flash.** At `v3.1.0` it
+  cost 71,480 B and 150,032 B.
+- **`proto_dali_shell.c.obj` holds 69,593 B of static data,** 5 B more than
+  at `v3.1.0`.
+- **The browser page is 47,773 B,** up from 46,964 B.
+  - `shell.html` is unchanged since `v3.1.0`. The page embeds
+    `dali_commands.md`, which gained 36 lines.
+  - This build's page predates this prep's three-line edit to that file.
+
+**`CHANGELOG.md` against the tree.**
+
+- **Every symbol the `v3.2.0` section names as new is in `HEAD` and absent at
+  `v3.1.0`:**
+  - `DALI_ERR_BUS_ACTIVE`, `tx_deferred_rx`, and the two gap constants;
+  - `dali_dispatch_cb()`, `DaliDispatchDoneCb` and `dali_dispatch_init()`;
+  - `bus_held_elsewhere`;
+  - the four `dali_light_profile` additions, and `entity_name()`.
+
+  So are the strings `TX deferred (RX)`, `dispatch sent`, `instance
+  enumeration failed` and the close reasons. The four removed `DALI_SHELL_*_MAX`
+  macros are in `v3.1.0`'s `dali_shell.h` and not in `HEAD`.
+- **Three API lines corrected:**
+  - `dali_dispatch_cb()` is new, not a changed signature.
+  - `dali_dispatch_init()` matters only after the scheduler is re-initialised,
+    because the pending slots are static and start empty.
+  - `bus_held_elsewhere` sits after `bus_release`, not at the end of
+    `DaliShellHooks`. The in-tree binding assigns every hook by name.
+- **The labels match the entries of 2026-11-12 and 2026-11-19.** None
+  changed.
+- **The section now opens with a summary.** It names the two things an
+  upgrade can meet: `devmem write` behind the policy, and the C API lines.
+
+**Docs brought up to date for the tag:**
+
+- The starter's `allow_commissioning` comment, `commissioning_readme.md` and
+  `dali_commands.md` now name `devmem write` among what the policy refuses.
+- The README no longer says the pre-transmit idle check busy-waits on every
+  frame. Its host suite count reads 35.
+
+Not covered: a flashed `v3.2.0` build, and a bus. `release-packaging.yml` runs
+on the tag only once it is pushed.
+
+### Verified locally on 2026-11-19 (the `get_name()` deprecation, on `7e5d456`)
+
+The fix for the four warnings in the entry below: a helper, `entity_name()` in
+`dali_component.h`, reads an entity's name through `get_name_progmem()` from
+2026.11.0 on and through `get_name()` before, switching on
+`ESPHOME_VERSION_CODE`. The light, the sensor and the export's text sensors use
+it. The tree was not committed when this was run. Nothing here touched a device
+or a bus.
+
+- **`dali_test.yaml` compiles on 2026.11.0 with no warning.** It rebuilt the
+  seven translation units that include `dali_component.h`, the three that
+  warned among them. RAM (143,724 B) and flash (1,096,615 B) are the same to
+  the byte as without the fix. On the ESP32 the new accessor returns the
+  pointer `get_name()` did.
+- **It compiles on 2026.6.0, the `manifest.json` floor, with no warning.**
+  - The run used `uvx --from esphome==2026.6.0`, on an ignored copy of
+    `dali_test.yaml` named `dali-test-floor`, so that it kept its own build
+    directory.
+  - That version builds through PlatformIO, with ESP-IDF 5.5.4.
+  - The generated `version.h` reads 2026.6.0, so the older branch is the one
+    that compiled. The newer one would not have: 2026.6.0 has no
+    `get_name_progmem()`.
+
+### Verified locally on 2026-11-19 (ESPHome pin to 2026.11.0, code at `27d48cc`)
+
+The operator's Home Assistant now builds with ESPHome 2026.11. Its compiles of
+1k and 2k, both `ref: dev`, showed deprecation warnings that the 2026.10.2 pin
+could not reproduce, so the pin moved. Nothing here touched a device or a bus.
+
+- **The pin moved to 2026.11.0,** released 2026-11-18 and the only stable
+  2026.11 on PyPI. ESP-IDF stays at 5.5.6.
+- **`uv lock` did not resolve until Intel macOS was left out.**
+  - On Darwin x86_64, 2026.11.0 requires `cryptography==50.0.2` and
+    `aioesphomeapi==46.25.1`, which requires `cryptography<49` there.
+    2026.10.2 required 48.0.1 on that platform.
+  - uv locks every platform at once, so one platform's conflict fails the
+    whole lock.
+  - `[tool.uv] environments` now excludes Darwin x86_64. Nothing here builds
+    there, and CI runs on `ubuntu-latest`.
+- `uv lock` updated 15 packages and removed `bitstring` and `tibs`. Among them,
+  `aioesphomeapi` went from 46.12.0 to 46.25.1 and `esptool` from 5.4.0 to
+  5.6.0.
+- **`dali_test.yaml` compiles on 2026.11.0** in a full rebuild of 931 steps.
+  It has four warnings and no other, all the same deprecation:
+  `EntityBase::get_name()`, to be removed in 2027.5.0.
+  - They come from three call sites: `dali_config_export.cpp:165`,
+    `light/dali_light_output.h:83` and `sensor/dali_input_sensor.h:38`. Two
+    translation units include the light's header, so it warns twice.
+  - They are the warnings the operator's builds showed.
+- **RAM is 143,724 B,** 88 B over the 143,636 B at `5b88772` on 2026.10.2.
+  Since `5b88772` only documentation has changed, so the 88 B are ESPHome's.
+- **The replacements do not exist at the floor.** `get_name_to()`,
+  `write_name_to()`, `get_name_progmem()` and `get_log_name()` are new in
+  2026.11.0. Neither 2026.6.0, the `manifest.json` floor, nor 2026.10.2 has
+  them. This was read from `entity_base.h` in the PyPI wheels. Both versions
+  generate `ESPHOME_VERSION_CODE`.
+
 ### Verified on 2026-11-12 on 2k (a refresh no longer resends a reading; `5b88772`, ESPHome 2026.10.2)
 
 *A refresh no longer resends a bus reading* in `todo.md`, run with the
