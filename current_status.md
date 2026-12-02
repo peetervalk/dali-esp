@@ -588,6 +588,10 @@ Facts about the code as it stands. Each has its fix, decision or measurement in
   device groups*.
 - **Backups do not hold scenes or type-specific instance settings,** such as
   Part 303 hold and report timers.
+- **The Bank 0 identity read assumes the 2014 layout.** It reads
+  `0x03`–`0x14` on every unit. Gear built to IEC 62386-102:2009 ends Bank 0 at
+  `0x0E`. If it stays silent past that, it gets no identity, and no backup
+  anchor. *Bank 0 identity on 2009-edition gear*.
 
 **Writes and read-back**
 

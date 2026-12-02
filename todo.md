@@ -802,6 +802,12 @@ or more. Then:
    stay under 100 ms.
 5. **External master.** Have a Lunatone DALI USB send during our query.
    Expect `rx-activity` or `intervened`, never a wrong decoded answer.
+   - A DALI-2 USB (`17B5:0201`) can be scripted with dali-drivers. Queue a
+     frame at priority 1 while our query to an empty address is on the wire,
+     and it should go out 13.5 ms or more after our frame, inside our window.
+   - The HID model (`17B5:0020`) transmits at a fixed priority.
+   - Either way, run outside a quiesced walk. The interface may refuse to send
+     while it is itself quiescent. See `project_log.md`, 2026-12-02.
 
 ### A send-twice pair split by another master's frame
 
@@ -821,7 +827,8 @@ See `project_log.md`, 2026-11-12. On a bench bus:
 1. Have a second master transmit without the DALI-2 wait, often enough to land
    between the halves of a pair. A frame generator would do, or a TI
    LaunchPad from *Equal random addresses* with its settling wait patched
-   out.
+   out. A Lunatone USB driven by dali-drivers will not do: every frame it sends
+   waits a priority settle of 13.5 ms or more.
 2. `capture start`, then `quiescent off all` twenty times.
 3. `capture export`. **Expected:** wherever an `rx` falls between the two
    `tx` of a pair, the next records are that pair again, whole. `stats` counts
@@ -909,6 +916,15 @@ Still missing:
   start, so it goes first against any DALI-2 device and collides with another
   master doing the same. Which priority an application controller's frames
   carry is a reading of IEC 62386-101 not yet made.
+
+  dali-drivers has made one: the first frame of a transaction goes at priority
+  2–5, 5 by default, and the rest of the transaction at priority 1. It cites
+  101 §9.3 and 103 §9.14. Mapped here, a `DaliSequence` is the transaction:
+  - Its later frames keep the short gap.
+  - Its first frame waits the settle of a priority still to be chosen.
+
+  That is also the gap a long burst would need to let events in. See
+  `project_log.md`, 2026-12-02.
 - **Collision detection and recovery.** TI compares each RX half-bit with what
   it sent, stops on a mismatch, breaks for 1.3 ms, and retries after 4.3 ms.
   The PHY suppresses RX through its own TX, so it cannot see a collision at
@@ -1039,6 +1055,25 @@ admission, and neither publishes a state it has not read:
     `Dropped a connection its client had already reset`, and do not open a
     session.
 
+### P2 — Bank 0 identity on 2009-edition gear
+
+`dali_memory_read_bank0_identity()` reads `0x03`–`0x14` on every unit. Gear
+built to IEC 62386-102:2009 answers QUERY VERSION NUMBER with 1, and its Bank 0
+ends at `0x0E`, with a four-byte identification number at `0x0B`–`0x0E`.
+That layout is python-dali's; see `project_log.md`, 2026-12-02. If such gear
+stays silent past `0x0E`, the byte-by-byte fallback fails at `0x0F`. The unit
+then gets no identity, and `backup save` cannot anchor it.
+
+Neither site is known to carry such gear, so first find a unit:
+
+1. Run `query <a> version`. Expect 1.
+2. Run `memread <a> 0 0`, which reads the last addressable location. Expect
+   `0x0E`.
+3. Run `meminfo <a>`. Expect a failure.
+
+**Fix:** for version 1, read `0x03`–`0x0E`, and give the snapshot a four-byte
+identity form.
+
 ## Build
 
 ### P1 — Addressing faults and membership changes reach Home Assistant
@@ -1065,7 +1100,8 @@ Wanted, in order:
 3. the planner and the `address <dN> add|remove` arms
 
 The opcodes are in `dali_protocol.md`. QUERY DEVICE GROUPS (`0x41`–`0x44`)
-comes from TI and `esp_dali`; ADD and REMOVE (`0x19`–`0x1C`) from TI alone.
+comes from TI, `esp_dali` and python-dali; ADD and REMOVE (`0x19`–`0x1C`) from
+TI and python-dali. Only TI says DTR1 is the mask's low byte.
 
 The same sources give two more device queries:
 
@@ -1101,6 +1137,44 @@ every frame.
 Map DT8 to the colour-temperature, XY and RGB/RGBWAF traits, and put the `dt8`
 verbs on the console. This starts after *DT8 gear* passes.
 
+The Kelvin range needs the Tc limits, which are QUERY COLOUR VALUE selectors
+128–131: coolest and warmest as configured, then as physically possible.
+Tridonic's integration reads the configured pair, and falls back to the
+physical one. `dt8 colour` names only selectors 0–14. python-dali also names:
+
+- 15, RGBWAF control
+- 64–82, the primaries
+- 192–208, the temporary values
+- 224–240, the report values
+
+Adding them is shell work that can come first. See `project_log.md`,
+2026-12-02.
+
+### P2 — DiiA memory banks
+
+`memread` returns raw bytes, and nothing decodes the DiiA banks:
+
+- Bank 1, Part 251 luminaire data, when its content-format ID is `0x0003`
+- Banks 202–204, Part 252 energy and power
+- Banks 205–206, Part 253 gear and light-source diagnostics
+- Bank 207, rated life
+- Bank 208, DT1 emergency diagnostics
+
+python-dali has field maps for each, with scaling and MASK/TMASK values.
+Tridonic's integration shows them as diagnostic sensors.
+
+Wanted, in order:
+
+1. A shell verb that prints a bank's named fields.
+2. Latching: write `0xAA` to location `0x02` before reading a latched bank, and
+   `0xFF` after. That is a memory write, so the verb meets the commissioning
+   policy that `devmem write` and `special write-memory` already need.
+3. Home Assistant sensors, on a slow interval of their own. Tridonic's reads
+   them every 15 minutes, apart from its light poll.
+
+None of the gear on either site has been checked for these banks. Bank 0's
+location `0x02` names the highest bank a unit implements, so look there first.
+
 ### P2 — Typed Part 303 and Part 304 profiles
 
 Occupancy and illuminance profiles, beside the generic sensor platform.
@@ -1134,7 +1208,12 @@ Capture replay, parser fuzzing, and hardware-in-loop tests for:
 ### P2 — More device types
 
 Add DT1 and others only when an installation needs them, following the DT6/DT8
-module pattern.
+module pattern. python-dali 1.0 has DT1's full command set, its information
+queries, and Bank 208, to check opcodes against.
+
+The same holds for input devices beyond Parts 301, 303 and 304. Part 306, the
+general sensor (instance type 6), reads through DTR0 and QUERY MEASUREMENT
+VARIABLE (`0x5F`), with unit and quantity tables in python-dali.
 
 ## Decide
 
@@ -1152,9 +1231,11 @@ stuck on "present" keeps the zone occupied.
 
 To decide:
 
-- Whether to go stale at all.
+- Whether to go stale at all. Tridonic's integration does not: its occupancy
+  shows the last event for as long as the interface answers.
 - After what: N consecutive failed polls, or a time since the last good read
-  scaled by `poll_interval`.
+  scaled by `poll_interval`. For occupancy, a missing Part 303 repeat event is
+  a third signal. The Steinel sends one every report-timer period, 30 s on 2k.
 - What to publish. `NAN` shows as "unknown", but also fires `on_value` with
   NaN, which site lambdas must then handle.
 - Whether it is per-sensor YAML, with a default.
@@ -1166,6 +1247,17 @@ HA brightness maps linearly onto light output and bypasses ESPHome's
 `gamma_correct` (default 2.8). A DALI light is therefore much brighter at
 mid-slider than other ESPHome lights, and the dim half of the arc range sits
 in the bottom few percent of the slider. Decide this on purpose.
+
+Tridonic's own integration also maps brightness linearly onto light output. It
+differs in two ways:
+
+- MIN LEVEL only limits the levels it sends. Nothing is rescaled across
+  MIN–MAX.
+- It sends the lowest level whose read-back brightness is nearest the request,
+  so a level reads back as the brightness that set it, and the slider does not
+  jump.
+
+See `project_log.md`, 2026-12-02.
 
 ### Recovery after a bus-only power cycle
 

@@ -3714,6 +3714,246 @@ cleared by the 2026-08-14 entry above):
 
 # Investigations
 
+## python-dali 1.0 and Tridonic's Home Assistant integration, read against the open items — 2026-12-02
+
+Read from source against `current_status.md` and `todo.md`. Nothing in the
+code changed, and nothing touched a bus. What changed in the other documents
+is listed at the end.
+
+Three sources, all on the controller side:
+
+- **`tridonic-com/ha-dali`** 0.4.0b2, at `e741911` (2026-11-30), Apache-2.0.
+  It is a pre-release copy of Tridonic's DALI integration, which is headed for
+  Home Assistant core. It drives Lunatone's DALI-2 USB (`17B5:0201`) or the
+  DALI-USB HID interface (`17B5:0020`). It queries known gear every 30 s and
+  walks all 64 gear addresses every 5 minutes.
+- **python-dali** 1.0a3 (PyPI, 2026-11-27), `sde1000/python-dali`,
+  LGPL-3.0-or-later: commands, events, memory-bank maps and the addressing
+  walks. Earlier entries cite an older python-dali; 1.0 is a rewrite.
+- **dali-drivers** 1.0a5 (PyPI, 2026-11-27), `sde1000/dali-drivers`,
+  LGPL-3.0-or-later: the interface drivers, split out of python-dali for 1.0,
+  among them one for Lunatone's serial protocol, LUBA.
+
+The two libraries are LGPL, so they are a source of values and expected results
+here, never of code. Like `esp_dali` and Beckhoff, they show what a controller
+sends, not how a device decodes it, and their test fakes model none of the edge
+behaviour below. Where a value rests on python-dali alone, the text says so.
+
+### Values it confirms
+
+python-dali agrees with this project on every value compared:
+
+- every Part 102 opcode, the specials included;
+- the 23 DT6 and 28 DT8 opcodes, and DT8 colour-value selectors 0–14;
+- the Part 301, 303 and 304 instance opcodes, and the nine Part 301 event
+  codes;
+- the five event-source layouts, bit for bit;
+- the Bank 0 offsets `0x02`–`0x14`.
+
+It is a second source for Part 103 values that had only one, or had a disputed
+one:
+
+- ADD TO and REMOVE FROM DEVICE GROUPS, `0x19`–`0x1C`: send-twice, with the
+  mask in DTR1 and DTR2. TI was the only source. python-dali does not say which
+  DTR holds the low byte.
+- QUERY MISSING SHORT ADDRESS `0x33`, QUERY QUIESCENT MODE `0x40`, QUERY DEVICE
+  GROUPS `0x41`–`0x44`, and QUERY DEVICE STATUS `0x30` with TI's seven bits.
+- The device-group address byte, `10GGGGG1`.
+- The three specials with their own first byte: `0xC5` DIRECT WRITE MEMORY,
+  `0xC7` DTR1:DTR0 and `0xC9` DTR2:DTR1.
+- Device INITIALISE: `0x7F` selects unaddressed devices and `0xFF` all.
+  *Stack review follow-up* → *Part 103 addressing encodings: what the sources
+  say* found python-dali documenting no values. 1.0a3 does, and agrees with
+  Beckhoff, TI and the 2k walk of 2026-09-29.
+
+It also defines 22 device-level commands and one special, SEND TESTFRAME, that
+`dali_protocol.md` had no row for. They are listed there now, as not
+implemented, on python-dali alone.
+
+### The Part 303 event information
+
+Supersedes *The Steinel's events lost their device address* → *The Part 303
+event information*, which called the bit assignment recalled, and the last
+paragraph of *A device-side source sides with Beckhoff on both Part 103
+encodings* → *Opcodes: a second independent source*.
+
+python-dali decodes it so:
+
+| Bit | Set | Clear |
+|---:|---|---|
+| 0 | movement | no movement |
+| 1 | occupied | vacant |
+| 2 | repeat, from the report timer | not a repeat |
+| 3 | movement sensor | presence sensor |
+
+Bits 4–9 must be clear. Its Part 303 event-filter bits are occupied `0x01`,
+vacant `0x02`, repeat `0x04`, movement `0x08` and no movement `0x10`.
+
+So the Steinel's 30 s frame, `0x00840C`, reads "vacant, no movement, repeat",
+from an instance that calls itself a movement sensor. Its filter reads `0x07`:
+occupied, vacant and repeat events on, movement events off. The assignment now
+rests on python-dali and on the bus, where the period matches the report timer
+of 30. The standard's table is still unread.
+
+### The feature-instance selector
+
+`dali_protocol.md` gave the feature forms of the instance byte as `001xxxxx`,
+`101xxxxx` and `111xxxxx`, as recalled. python-dali encodes
+feature-on-instance-type as `011TTTTT`, from `0x60`. The recalled form cannot
+be right anyway: `111xxxxx` holds `0xFC`–`0xFF`, which are the feature-device,
+feature-broadcast, device and broadcast bytes. The table now gives `011xxxxx`,
+on python-dali alone. No code changes, since `dali_build_instance_command()`
+refuses every feature form.
+
+### Transmit priority, as one library reads it
+
+dali-drivers sends the first forward frame of a transaction at a priority the
+caller picks from 2–5, 5 by default. Each later frame goes at priority 1,
+"forming an IEC 62386-101 §9.3 transaction". ENABLE DEVICE TYPE takes the
+caller's priority, and the command after it priority 1. For choosing the
+priority it points to IEC 62386-103 §9.14. The integration never passes one,
+so every transaction it starts goes at 5. The HID interface ignores the value
+and transmits at a fixed priority.
+
+That is a library author's reading, not the text, but it accounts for what 2k
+showed on 2026-11-12. This stack sends 9.6 ms after a reply to its own query,
+and at priority 1's 13.5 ms after anything else. So 150 independent queries in
+a row acted as one long transaction, and held off the Steinel, at event
+priority 4, for up to 0.82 s. Read as dali-drivers reads it, only the frames
+inside one `DaliSequence` would keep the short gap. Each new sequence would
+wait its own priority's settle, which lets a priority-4 event in between.
+
+### Bank 0 on 2009-edition gear
+
+python-dali keeps a second Bank 0 layout, for gear that answers QUERY VERSION
+NUMBER with 1, which is gear built to IEC 62386-102:2009. Its bank ends at
+`0x0E`, its identification number is the four bytes `0x0B`–`0x0E`, and what
+follows is the manufacturer's. `dali_memory_read_bank0_identity()` always reads
+`0x03`–`0x14`, and its byte-by-byte fallback gives up at the first byte that
+does not answer. Such gear, if silent past `0x0E`, would get no identity at
+all, though its GTIN and a four-byte number are readable, and `backup save`
+could not anchor it.
+
+Neither site is known to carry such gear. 2k's five read version 2.0, and 1k's
+sixteen all went into the backup of 2026-09-29. No bus has shown the failure;
+it is in `todo.md` as a gap.
+
+### Settle times set differently
+
+Neither side cites the text.
+
+| Wait | python-dali | This stack |
+|---|---|---|
+| After Part 102 RANDOMISE | 100 ms | 100 ms |
+| After Part 103 RANDOMISE | 200 ms | 100 ms |
+| After broadcast START QUIESCENT MODE | 200 ms | 39 ms, two 24-bit frames |
+
+The `commission devices` walks on 2k found their devices at 100 ms. The longer
+wait is a lead only if a walk misses one.
+
+### What the integration assumes that 2k disproved
+
+- **Shared addresses.** It probes each gear address twice with QUERY CONTROL
+  GEAR PRESENT, and calls the address shared when both answers are framing
+  errors. Its stated premise is that two gear answering YES always garble.
+  *Two units that answer alike share an address invisibly* found otherwise:
+  units of one product answer in step, and the bus carries one clean YES. The
+  shared a3 of 2026-09-30 would have passed its check.
+- **Equal random addresses.** Its walk calls a random address shared only when
+  COMPARE at that one address answers with a framing error. The same in-step
+  answer defeats that.
+- **Brackets.** Its gear walk sends neither START QUIESCENT MODE nor the Part
+  103 TERMINATE, and it re-addresses without reading DTR0 back.
+
+### What it does that the Home Assistant items ask about
+
+- **Addressing faults.** It raises Home Assistant repairs:
+  - for unaddressed gear and for unaddressed control devices, each from a
+    broadcast QUERY MISSING SHORT ADDRESS in its own space;
+  - for a shared gear address;
+  - for an unpowered or overloaded bus, from the interface's reject code.
+
+  The addressing repairs carry a fix. For a shared address, the fix clears it,
+  re-commissions its units into free addresses, and moves the unit recorded
+  there, by identification number, back onto it. An ESPHome node cannot raise
+  a repair itself.
+- **Brightness.** It is linear in light output: the inverse of the logarithmic
+  dimming curve, or of the linear one where DT6 reports it. This stack made the
+  same choice. It differs in two ways:
+  - MIN LEVEL only limits what it sends. Nothing is rescaled across MIN–MAX.
+  - It sends the lowest level whose read-back brightness is nearest the
+    request. A level it sets reads back as the brightness that produced it, so
+    the slider does not jump.
+- **Stale input sensors.** Not addressed. Occupancy is event-driven, and shows
+  the last event's occupied bit for as long as the interface answers. The Part
+  303 repeat event is a liveness signal that neither stack uses yet.
+- **Configuration entities.** Fade time, fade rate, extended fade time, MIN,
+  MAX, power-on and system-failure levels are number and select entities. Each
+  is read back after its write, because the gear clamps what it stores.
+- **Diagnostics.** It reads:
+  - Bank 1, the Part 251 luminaire data;
+  - Bank 202, Part 252 energy;
+  - Banks 205–207, the Part 253 diagnostics and rated life;
+  - Bank 208 on DT1 gear;
+  - Tridonic's Bank 4 Lifetime Indicator, on Tridonic gear only.
+
+  The changing banks are read every 15 minutes, apart from the light poll, and
+  the static ones are cached across restarts. A latched bank is latched for the
+  read: `0xAA` is written to location `0x02` before it, and `0xFF` after.
+- **DT8.** The light takes its Kelvin range from QUERY COLOUR VALUE selectors
+  128–131: the configured Tc limits, or the physical ones where those are
+  unset. python-dali also names selector 15, RGBWAF control; 64–82, the
+  primaries; 192–208, the temporary values; and 224–240, the report values.
+  `dt8 colour` names only 0–14.
+- **Part 306.** It handles the general sensor, instance type 6, through DTR0
+  and QUERY MEASUREMENT VARIABLE (`0x5F`), with python-dali's unit and quantity
+  tables. This stack has Parts 301, 303 and 304.
+- **Sensor metadata.** Each sensor's resolution and scaling are read until two
+  consecutive answers agree. A single corrupt reply, cached once, had skewed a
+  temperature by about 290 °C.
+
+### The Lunatone USB as a scripted second master
+
+dali-drivers drives Lunatone's DALI-2 USB over LUBA, and lists articles
+24166096 and 24138246 as tested. Lunatone's protocol document,
+https://www.lunatone.com/wp-content/uploads/2021/04/LUBA_Protocol_EN.pdf, was
+not read for this entry. From the driver:
+
+- Each frame goes out at a priority 1–5 that the caller sets. When a frame is
+  flagged send-twice, LUBA sends the pair itself.
+- Each frame the interface sees on the bus comes back as an event with a
+  16-bit time tick. Event information 63 marks a framing error, and 62 a lone
+  start and stop bit.
+- A refused frame carries a reason: bus voltage (1), initialise mode (2),
+  quiescent mode (3), buffer full (4), and others. A walk's broadcast START
+  QUIESCENT MODE may therefore silence the interface too.
+
+Every frame waits a DALI-2 settle, so driven this way it cannot split a
+send-twice pair whose halves are 11.3–12.2 ms apart. It can put a frame into
+our reply window, 13.5 ms or more after a query nothing answers. The DALI-USB
+HID interface also reports the traffic it sees, but transmits at a fixed
+priority. Which of the two the maintainer's unit is has not been recorded.
+
+### Changed alongside
+
+- `dali_protocol.md`:
+  - the feature-form row;
+  - the 2009 Bank 0 layout;
+  - the Part 303 event information and filter bits;
+  - rows, marked not implemented, for the 22 device-level commands, SEND
+    TESTFRAME, and the `0xC5`/`0xC7`/`0xC9` specials;
+  - python-dali beside TI as a source for the Part 103 device commands;
+  - the priority reading and the Part 103 RANDOMISE settle, under Bus Timing;
+  - the three sources.
+- `todo.md`:
+  - the priority item and the device-group item;
+  - both items that want an external master;
+  - the brightness and stale-sensor decisions;
+  - *DT8 in Home Assistant* and *More device types*;
+  - two new items, *Bank 0 identity on 2009-edition gear* and *DiiA memory
+    banks*.
+- `current_status.md`: the 2009 Bank 0 limitation.
+
 ## The Steinel's identity and settings, before a Bluetooth firmware attempt — 2026-11-17
 
 This is a read-only snapshot of d0, taken after the power cycle below and
