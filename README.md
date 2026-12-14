@@ -323,7 +323,7 @@ CI runs on pushes to `main` and `dev`, and on pull requests into `main`:
 |---|---|
 | `host-tests.yml` | The host suites build and pass |
 | `esphome-build.yml` | Source/shim/CMakeLists manifests agree; every tracked `dali*.yaml` validates against the Python schema; those that build the in-repo component compile fully. All on the ESPHome version `uv.lock` pins |
-| `idf-build.yml` | The native firmware builds for esp32 against pinned ESP-IDF 6.0.1, from `sdkconfig.defaults` alone |
+| `idf-build.yml` | The native firmware builds for esp32 against pinned ESP-IDF 6.1.1, from `sdkconfig.defaults` alone |
 | `release-packaging.yml` | A consumer can build the component from a published tag with no checkout of this repo, on the latest ESPHome (runs on `v*` tags) |
 
 ## License

@@ -37,6 +37,14 @@ At tagging:
   tag has it. The prerelease, not-Latest and refusal branches ran only against
   a stubbed `gh`. The notes it extracts match the published bodies of
   `v2.0.0`, `v3.0.0` and `v3.1.0`, apart from trailing blank lines.
+- **The native firmware builds on ESP-IDF 6.1.1.** `idf-build.yml` pins
+  `v6.1.1`, up from `v6.0.1`, to match the maintainer's workstation. The
+  ESPHome builds are unchanged: they use the IDF their ESPHome version
+  recommends, 5.5.6 at the 2026.11.0 pin.
+
+  **Built locally,** both from a workstation `sdkconfig` and from
+  `sdkconfig.defaults` alone, with no warning from this project's code. CI
+  has not run the new pin yet. **Unverified** on a bus.
 
 ## v3.2.0
 

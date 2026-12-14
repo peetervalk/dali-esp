@@ -36,6 +36,46 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-14 (native firmware on ESP-IDF 6.1.1, code at `76c51f6`)
+
+The operator replaced ESP-IDF 6.0.1 with 6.1.1, installed by EIM, and asked
+for the native build to work on it. `idf-build.yml` moved to `v6.1.1` with it.
+Nothing here touched a device or a bus.
+
+- **EIM's profile sets no `IDF_*` variables.**
+  `Microsoft.v6.1.1.PowerShell_profile.ps1` puts the tools and its venv on
+  `PATH`. It prints `IDF_PATH`, `IDF_TOOLS_PATH` and `IDF_PYTHON_ENV_PATH` at
+  the end, but never sets them.
+  - `idf.py` then defaults to `~\.espressif` and stops with
+    `...\python_env\idf6.1_py3.14_env\Scripts\python.exe doesn't exist`.
+  - The workstation's profile now sets all three, to the paths EIM records in
+    `C:\Espressif\tools\eim_idf.json`. A fresh shell that loads only the
+    profile builds.
+- **`build/` was still configured on 6.0.1,** at `C:\esp\v6.0.1\esp-idf`,
+  which had been removed. It took `idf.py fullclean` and a full build.
+- **The compiler did not change.** Both versions ship GCC
+  `esp-15.2.0_20251204`.
+- **Two builds, both clean.** One used the workstation's `sdkconfig`. The
+  other ran in a separate directory from `sdkconfig.defaults` alone, as CI
+  builds.
+  - All 30 `components/dali` sources and both `main/` files compiled, with no
+    warning from this project's code. Both images are 312,480 B.
+  - The workstation `sdkconfig` migrated two symbols:
+    `CONFIG_MBEDTLS_ATCA_HW_ECDSA_SIGN` and `..._VERIFY` became
+    `CONFIG_MBEDTLS_SECURE_ELEMENT_DRIVER_ENABLED`.
+  - All 10 symbols in `sdkconfig.defaults` reach the generated `sdkconfig`
+    with their values.
+  - The warnings left are IDF's own: five CMake component-validation warnings
+    between `wpa_supplicant` and `esp_wifi`, and Kconfig deprecation notes.
+- **The `espressif/idf:v6.1.1` image** that `esp-idf-ci-action` pulls exists
+  on Docker Hub, pushed 2026-11-13.
+
+Not covered:
+
+- CI, which has not run the new pin;
+- a bus: no 6.1.1 build has been flashed. See *The native firmware on
+  ESP-IDF 6.1.1* in `todo.md`.
+
 ### Verified in CI on 2026-11-19 (the release job, from `68c1cd8`; `v3.2.0` released)
 
 The operator pushed `v3.2.0` and found no GitHub Release. None had ever been

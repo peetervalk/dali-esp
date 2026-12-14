@@ -231,6 +231,20 @@ well as flash. This replaces the stored backup, so take `backup export` first.
 2. **Expected:** a plan from the new backup. On a bus that has not changed,
    every entry is already correct.
 
+### The native firmware on ESP-IDF 6.1.1
+
+The native firmware now builds on IDF 6.1.1, and `idf-build.yml` pins it. No
+6.1.1 build has met a bus: the sessions in `project_log.md` ran ESPHome builds,
+on IDF 5.5.6. The PHY depends on IDF's GPTIMER, GPIO and `esp_timer` drivers,
+so a toolchain change can move timing without breaking the build. Read-only,
+on 1k:
+
+1. `idf.py -p COM6 flash monitor` from the repo root, and note the ref.
+2. `scan`, then `discover`. **Expected:** the 16 gear at a0–a15, with the four
+   early repliers at a0, a1, a13 and a15 found like the rest.
+3. `stats` and `bus check`. **Expected:** no RX or fault counter an ESPHome
+   build on the same bus keeps at zero.
+
 ---
 
 ## 2k sessions (control devices)
@@ -1308,7 +1322,7 @@ Nothing yet. A `dev` change that makes a pinned comment wrong goes here.
 ### Standing
 
 - **Enforce, or document, the ESPHome version range.** `idf-build.yml` pins
-  IDF 6.0.1 and `esphome-build.yml` builds the `uv.lock` pin, so each fails as
+  IDF 6.1.1 and `esphome-build.yml` builds the `uv.lock` pin, so each fails as
   soon as its own version stops building. The range `manifest.json` claims is
   still advisory between those points: `release-packaging.yml` builds the
   latest ESPHome only at a tag, and nothing builds the floor. The two builds
@@ -1370,7 +1384,7 @@ has it, and keep the GPIO path for the rest.
    the existing ring from an IRAM-safe callback. Set the driver's cache-safe
    option, the MCPWM counterpart of `CONFIG_GPTIMER_ISR_CACHE_SAFE`, in
    `__init__.py` and `sdkconfig.defaults`; check its name on IDF 5.5.6 and
-   6.0.1.
+   6.1.1.
 3. The self-echo and settle suppression move into the capture callback, which
    keeps the ISR rules: no logging, no allocation, counters only.
 4. `rx_activity_unreported()` and the reply windows keep working, provided

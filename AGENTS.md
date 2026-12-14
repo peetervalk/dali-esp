@@ -194,7 +194,8 @@ portable definition of a build — see *CI* below.
 **Local setup:**
 
 - serial port `COM6`
-- ESP-IDF 6.0.1 at `C:\Espressif`
+- ESP-IDF 6.1.1, installed by EIM: the tree at `C:\esp\v6.1.1\esp-idf`, tools
+  and the Python venv under `C:\Espressif\tools`
 - MSYS2 UCRT64 toolchain at `C:\msys64`
 - [uv](https://docs.astral.sh/uv/) 0.13.5 or newer, which supplies ESPHome; run
   it as `uv run esphome`
@@ -205,10 +206,21 @@ the compile still reports success.
 Native firmware:
 
 ```powershell
-. "C:\Espressif\tools\Microsoft.v6.0.1.PowerShell_profile.ps1"
+. "C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1"
 idf.py build
 idf.py -p COM<N> flash monitor
 ```
+
+- **EIM's generated profile is incomplete.** It puts the tools on `PATH` but
+  does not set `IDF_PATH`, `IDF_TOOLS_PATH` or `IDF_PYTHON_ENV_PATH`. Without
+  them `idf.py` looks for a Python env under `~\.espressif` and stops before
+  configuring.
+- **This workstation's profile sets all three, added by hand.** If EIM
+  regenerates the profile, add them back to its `$env_var_pairs`:
+  `C:\esp\v6.1.1\esp-idf`, `C:\Espressif\tools` and
+  `C:\Espressif\tools\python\v6.1.1\venv`.
+- **A build directory configured on another IDF needs `idf.py fullclean`**
+  first.
 
 Host tests:
 
@@ -265,7 +277,7 @@ Four workflows in `.github/workflows/`:
 | Workflow | Covers | Trigger |
 |---|---|---|
 | `host-tests.yml` | The host suites, cmake/ctest over `test/` | push main/dev, PR to main |
-| `idf-build.yml` | Native firmware, `idf.py build` for esp32 on IDF 6.0.1 | push main/dev, PR to main |
+| `idf-build.yml` | Native firmware, `idf.py build` for esp32 on IDF 6.1.1 | push main/dev, PR to main |
 | `esphome-build.yml` | Source/shim/`SRCS` agreement, config discovery, per-config schema validation, and a compile of every `type: local` config, on the ESPHome version `uv.lock` pins | push main/dev, PR to main |
 | `release-packaging.yml` | `esphome compile` from a git tag in an empty directory, on the latest ESPHome; then, for a tag, the GitHub Release | tag `v*`, manual |
 
@@ -305,4 +317,4 @@ Four workflows in `.github/workflows/`:
     Home Assistant builds with. A tag can pass one and fail the other.
 - The two builds compile the same `components/dali` C with different
   toolchains. ESPHome builds with the IDF its version recommends: 5.5.6 at the
-  2026.11.0 pin. The native build pins IDF 6.0.1.
+  2026.11.0 pin. The native build pins IDF 6.1.1.
