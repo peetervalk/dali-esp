@@ -315,6 +315,8 @@ Four workflows in `.github/workflows/`:
     that moves the pin, so a red run there is the branch, not upstream.
   - `release-packaging.yml` installs the latest, because that is what a user's
     Home Assistant builds with. A tag can pass one and fail the other.
-- The two builds compile the same `components/dali` C with different
-  toolchains. ESPHome builds with the IDF its version recommends: 5.5.6 at the
-  2026.11.0 pin. The native build pins IDF 6.1.1.
+- The two builds compile the same `components/dali` C through different build
+  systems. ESPHome builds with the IDF its version recommends, through
+  PlatformIO: 6.1.1 at the 2026.12.1 pin, 5.5.6 at 2026.11.0. The native
+  build pins IDF 6.1.1 with `idf.py`. A user on an older ESPHome still builds
+  on IDF 5.5, so the C has to compile on both.
