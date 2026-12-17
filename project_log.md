@@ -36,6 +36,53 @@ supersedes.
 
 # Verification history
 
+### Release prep for `v3.2.1`, 2026-12-17 (code at `3ede56f`)
+
+The operator asked for `v3.2.1` once `v3.2.0` was found not to compile on
+ESPHome 2026.12, and for the published configs to follow `main` from this
+release on. Nothing here touched a device or a bus.
+
+- **The ESPHome pin is 2026.12.1,** the newest stable release on PyPI and the
+  version Home Assistant's Device Builder runs.
+- **The builds are the ones in the entry below:** `dali_test.yaml` on
+  2026.12.1 and 2026.11.0, the native firmware on IDF 6.1.1, and 35/35 host
+  suites. None of the code has changed since.
+- **`dali_test.yaml` without its `shell:` block compiles on 2026.12.1** with no
+  warning, from a copy in a build directory of its own.
+- **`dali-starter.yaml` validates against `main`** on 2026.12.1, fetched from
+  GitHub. `main` was still `v3.2.0` then.
+
+**Memory, re-measured.** The README table is updated from this.
+
+| Segment | With `shell:` | Without | Region |
+|---|---|---|---|
+| Static DRAM | 146,167 B (80.9%) | 74,679 B (41.3%) | 180,736 B (`dram0_0_seg`) |
+| ↳ `.bss` | 129,544 B | 58,088 B | |
+| ↳ `.data` | 16,463 B | 16,431 B | |
+| ↳ `.noinit` | 160 B | 160 B | |
+| IRAM (`.text` + `.vectors`) | 79,911 B (61.0%) | 79,911 B (61.0%) | 131,072 B |
+| App image | 1,086,928 B (59.2%) | 936,304 B (51.0%) | 1,835,008 B |
+
+- **Both DRAM columns grew 2,443 B since `v3.2.0` and IRAM 944 B, while the
+  images shrank by 9,687 B and 9,059 B.** None of it is this project's: the
+  rename and `std::isfinite` change no code, and the native image is the same
+  size as before them. It is ESPHome 2026.12.1 on IDF 6.1.1. Not itemised.
+- **The shell costs 71,488 B of RAM and 150,624 B of flash.** At `v3.2.0` it
+  cost 71,488 B and 151,252 B.
+- **`proto_dali_shell.c.obj` holds 69,593 B of static data,** as at `v3.2.0`.
+- **The browser page is 47,776 B,** 3 B more than the `v3.2.0` measurement,
+  which predated that prep's three-line edit to `dali_commands.md`.
+
+**`CHANGELOG.md` against the tree.**
+
+- **The four `DALI_SCHED_*` states and `std::isfinite` are in `HEAD` and
+  absent at `v3.2.0`.**
+- **`idf-build.yml` pins `v6.1.1`, `pyproject.toml` pins `esphome==2026.12.1`,
+  and `release-packaging.yml` has its `release` job.**
+- **Labels.** The IDF 6.1.1 entry said CI had not run the new pin. It now
+  says CI built the release commit, which is the condition this release is
+  tagged on.
+
 ### Verified locally on 2026-12-17 (ESPHome 2026.12.1 and ESP-IDF 6.1.1, uncommitted on `dev` at `db71638`)
 
 Home Assistant's ESPHome Device Builder had updated to 2026.12.1, and

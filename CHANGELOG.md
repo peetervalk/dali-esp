@@ -9,14 +9,32 @@ Dated evidence for every claim here is in [project_log.md](project_log.md).
 
 ## Unreleased
 
-Everything on `dev` since `v3.2.0`. New changes are added here as they land.
+Everything on `dev` since `v3.2.1`. New changes are added here as they land.
 
 At tagging:
 
-- check each claim against the tree (`git grep <symbol> v3.2.0` settles most
+- check each claim against the tree (`git grep <symbol> v3.2.1` settles most
   of them in seconds)
 - re-check each label against `project_log.md` and `todo.md`
 - rename this heading to the version
+
+Nothing yet.
+
+## v3.2.1
+
+Builds on ESPHome 2026.12, which moves to ESP-IDF 6.1.1. `v3.2.0` does not
+compile there.
+
+Home Assistant YAML and the backup format need no change, and nothing on the
+bus behaves differently. Two things an upgrade can meet:
+
+- **A config that names `ref: v3.2.0` keeps building `v3.2.0`.** Set it to
+  `v3.2.1`, or to `main`, which `dali-starter.yaml` and the README example now
+  follow so that later releases need no edit.
+- **C API.** The scheduler states are renamed `DALI_SCHED_IDLE`,
+  `DALI_SCHED_TX`, `DALI_SCHED_WAIT_SETTLE` and `DALI_SCHED_WAIT_REPLY`. The
+  old names cannot stay as aliases, because ESP-IDF 6's C library owns
+  `SCHED_IDLE`.
 
 ### Changed
 
@@ -72,8 +90,8 @@ At tagging:
   2026.12.1 pin below is 6.1.1 as well.
 
   **Built locally,** both from a workstation `sdkconfig` and from
-  `sdkconfig.defaults` alone, with no warning from this project's code. CI
-  has not run the new pin yet. **Unverified** on a bus.
+  `sdkconfig.defaults` alone, with no warning from this project's code, and
+  by CI on the release commit. **Unverified** on a bus.
 - **The ESPHome pin moves to 2026.12.1,** from 2026.11.0. It is the version
   Home Assistant's ESPHome Device Builder runs, and it builds on ESP-IDF
   6.1.1, as the native firmware does. 2026.12.1 has the same `cryptography`
