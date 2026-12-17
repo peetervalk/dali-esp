@@ -36,6 +36,29 @@ supersedes.
 
 # Verification history
 
+### Verified on 2026-12-17 (`release-packaging.yml` from a tag push, `v3.2.1` at `c2c3b84`)
+
+The first tag push to run the release job, which the `v3.2.1` CHANGELOG entry
+for it still describes as not having happened. `dev`, `main` and `v3.2.1` went
+up in one `git push --atomic`, after `Host Tests`, `ESP-IDF Build` and
+`ESPHome Build` had passed on `700dd38`, whose tree the merge has unchanged.
+Nothing here touched a device or a bus.
+
+- **Run `49940811437`, both jobs successful,** 00:23 to 00:26 UTC.
+  - The build job compiled `v3.2.1` from an empty directory, fetched over
+    HTTPS, on ESPHome 2026.12.1 and ESP-IDF 6.1.1, the then-latest release.
+  - The release job published `v3.2.1` as Latest and not a prerelease.
+- **The Release body is the tag's `## v3.2.1` section,** byte for byte apart
+  from trailing blank lines, as extracted locally before the push.
+- **CI on the pushed refs passed:** all three workflows on `main` and on
+  `dev`, both at `c2c3b84`.
+
+Not covered:
+
+- The prerelease, not-Latest and refusal branches, which still ran only
+  against a stubbed `gh`.
+- A device. `v3.2.1` has not been flashed.
+
 ### Release prep for `v3.2.1`, 2026-12-17 (code at `3ede56f`)
 
 The operator asked for `v3.2.1` once `v3.2.0` was found not to compile on
