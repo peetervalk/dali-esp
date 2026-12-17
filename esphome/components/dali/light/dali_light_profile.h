@@ -12,7 +12,7 @@
  * addressable only from a service call.  Codes 1..2 clamp onto MIN rather than
  * falling below it.  This header deliberately has no ESPHome types. */
 
-#include <math.h>
+#include <cmath>
 #include <stdint.h>
 
 extern "C" {
@@ -31,7 +31,7 @@ static constexpr float DALI_HA_ON_CODES =
 inline DaliError dali_light_brightness_to_level(const DaliLevelProfile *profile,
                                                 float brightness,
                                                 uint8_t *level) {
-  if (profile == nullptr || level == nullptr || !isfinite(brightness) ||
+  if (profile == nullptr || level == nullptr || !std::isfinite(brightness) ||
       brightness <= 0.0f) {
     return DALI_ERR_INVALID;
   }

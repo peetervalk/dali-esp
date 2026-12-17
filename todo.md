@@ -1288,19 +1288,20 @@ that is not collision-safe single-master arbitration. Say so in the README and
 
 ### Before tagging the next release
 
-Nothing yet. A `dev` change that makes a pinned comment wrong goes here.
+Nothing yet. A `dev` change that makes a comment in `dali-starter.yaml` or the
+README example wrong goes here.
 
 ### Every release
 
-- **Pin the tag in the tree being tagged.** At `v2.0.0`, `dali-starter.yaml`
-  and the README still pinned `v1.3.0`; `7f26fef` fixed that after tagging.
-  - Bump the pins in the release-prep commit, with the comments that described
-    the previous tag.
-  - A pin to a tag that does not exist yet fails `esphome config` on the
-    starter. Merge and tag locally, then push `dev`, `main` and the tag in one
-    `git push --atomic`.
-  - Make `release-packaging.yml` fail when a tag's starter config names a
-    different ref. Not done: at `v3.0.0` the pins were still bumped by hand.
+- **Move `main` only to release.** `dali-starter.yaml` and the README example
+  follow `ref: main`, so every installation built from them takes what lands
+  there at its next build. Merge and tag locally, then push `dev`, `main` and
+  the tag in one `git push --atomic`, so `main` is never ahead of its tag.
+  - Update the comments in both configs in the release-prep commit, where a
+    `dev` change made them wrong.
+  - A release that changes the YAML reaches those installations without their
+    opting in. Say so at the top of its `CHANGELOG.md` section, with the
+    migration.
 - **Check `CHANGELOG.md`'s Unreleased section against the tag.** Check each
   claim, not the heading: `git grep <symbol> <previous tag>` settles it in
   seconds. Re-check every verification label against `project_log.md`, then
@@ -1756,8 +1757,10 @@ so the cut is clean.
   stays the external reference.
 - **Results in Home Assistant's history.**
 - **`dali-starter.yaml` and the README example as they stand.** Both use the
-  platforms, so this is a breaking change for a major tag: a migration note in
-  `CHANGELOG.md`, and new pinned configs at that tag.
+  platforms, so this is a breaking change for a major tag. Installations that
+  follow `main` meet it at their next build, so it needs a migration note at
+  the top of its `CHANGELOG.md` section, and both configs updated in the same
+  release.
 
 **Answered 2026-11-09: no automation writes to the DALI Command text
 entity.** Neither installation exposes the console, a DALI button or the

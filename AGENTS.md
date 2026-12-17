@@ -180,10 +180,14 @@ ISR -> fixed ring buffer -> task-context frame decoder -> scheduler/protocol
 - **Detail lives in its own file:** verb and argument detail in
   `dali_commands.md`, frame and opcode detail in `dali_protocol.md`, and
   per-capability bus status in `dali_capability_matrix.md`.
-- **Pinned configs describe the tag.** `dali-starter.yaml` and the README's YAML
-  example pin a release, so their comments must stay true of that release.
-  Prose docs describe `dev`. A `dev` change that makes a pinned comment wrong
-  goes on the release checklist in `todo.md`.
+- **Published configs describe `main`.** `dali-starter.yaml` and the README's
+  YAML example follow `ref: main`, so their comments must stay true of the
+  latest release. Prose docs describe `dev`. A `dev` change that makes a
+  published comment wrong goes on the release checklist in `todo.md`.
+- **`main` moves only to release.** Every installation built from those
+  configs takes what lands on `main` at its next build, without opting in. A
+  release that changes the YAML says so at the top of its `CHANGELOG.md`
+  section, with the migration.
 
 ## Build And Test
 
@@ -211,14 +215,17 @@ idf.py build
 idf.py -p COM<N> flash monitor
 ```
 
-- **EIM's generated profile is incomplete.** It puts the tools on `PATH` but
-  does not set `IDF_PATH`, `IDF_TOOLS_PATH` or `IDF_PYTHON_ENV_PATH`. Without
-  them `idf.py` looks for a Python env under `~\.espressif` and stops before
-  configuring.
-- **This workstation's profile sets all three, added by hand.** If EIM
-  regenerates the profile, add them back to its `$env_var_pairs`:
-  `C:\esp\v6.1.1\esp-idf`, `C:\Espressif\tools` and
+- **Check that EIM's generated profile sets `IDF_PATH`, `IDF_TOOLS_PATH` and
+  `IDF_PYTHON_ENV_PATH`** in its `$env_var_pairs`. Some EIM builds put the
+  tools on `PATH` and leave all three out. `idf.py` then looks for a Python
+  env under `~\.espressif` and stops before configuring. Add any that are
+  missing: `C:\esp\v6.1.1\esp-idf`, `C:\Espressif\tools` and
   `C:\Espressif\tools\python\v6.1.1\venv`.
+- **EIM reports `missing pip` when MSYS2 is on `PATH`.** It takes the first
+  `python3` it finds, and MSYS2's has no pip. Start EIM from a PowerShell with
+  `C:\msys64\...` and any active venv removed from `$env:Path`; it then falls
+  back to a CPython that has pip. Do not install pip into MSYS2's Python
+  instead: EIM would build the IDF venv on it, which ESP-IDF does not support.
 - **A build directory configured on another IDF needs `idf.py fullclean`**
   first.
 
@@ -288,9 +295,11 @@ Four workflows in `.github/workflows/`:
   - A config pinning `type: git` at a ref is only validated. ESPHome would
     fetch and compile that ref instead of the branch, so a 20-minute build
     would report on code the pull request never touched.
-- **A failure on a pinned config does not mean the branch is broken.** The
-  tracked config has drifted out of schema with the ref it names. Either the
-  pin or the config needs updating before release.
+- **A failure on a `type: git` config does not mean the branch is broken.**
+  The tracked config has drifted out of schema with the ref it names, which
+  for `dali-starter.yaml` is `main`. Either the config uses something only
+  `dev` has, which the next release brings to `main`, or the config needs
+  fixing before release.
 - **Do not delete `dali_test.yaml`** without replacing what it covers. If no
   tracked config uses `type: local`, `compile` is skipped and the ESPHome C++
   layer gets no coverage at all. `discover` emits a warning, but the run can

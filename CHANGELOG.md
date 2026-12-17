@@ -18,6 +18,35 @@ At tagging:
 - re-check each label against `project_log.md` and `todo.md`
 - rename this heading to the version
 
+### Changed
+
+- **`dali-starter.yaml` and the README example follow `main`,** in place of a
+  release tag. `main` moves only when a release is tagged, so an installation
+  built from either picks up each release at its next build, with no edit. To
+  hold a version, set `ref:` to its tag. A release that changes the YAML says
+  so at the top of its section here. **Unverified:** the starter validates
+  against `main` on ESPHome 2026.12.1; not compiled or flashed.
+- **API: the scheduler states are `DALI_SCHED_IDLE`, `DALI_SCHED_TX`,
+  `DALI_SCHED_WAIT_SETTLE` and `DALI_SCHED_WAIT_REPLY`,** the values
+  `dali_sched_state()` returns. They were the same names without `DALI_`. The
+  C library of ESP-IDF 6 defines `SCHED_IDLE` itself, so the old names cannot
+  stay as aliases. YAML is unaffected. **Host-tested:** the scheduler and
+  control suites use the new names.
+
+### Fixed
+
+- **The component builds on ESPHome 2026.12.** That release moves ESPHome from
+  ESP-IDF 5.5.6 to 6.1.1, whose C library is picolibc, and `v3.2.0` stopped
+  compiling on it, in Home Assistant and locally. Two faults:
+  - picolibc's `<sys/sched.h>` defines `SCHED_IDLE`, and every C++ file of the
+    component reaches it through ESPHome's own headers. The scheduler's state
+    of that name became a number. The rename above fixes it.
+  - `dali_light_profile.h` called `isfinite` unqualified, and picolibc's
+    `<cmath>` declares only `std::isfinite`.
+
+  **Unverified:** `dali_test.yaml` compiles without a warning on 2026.12.1
+  (IDF 6.1.1) and on 2026.11.0 (IDF 5.5.6). Not flashed.
+
 ### Changed — development
 
 - **A pushed tag publishes its own GitHub Release.** `release-packaging.yml`
@@ -39,12 +68,17 @@ At tagging:
   `v2.0.0`, `v3.0.0` and `v3.1.0`, apart from trailing blank lines.
 - **The native firmware builds on ESP-IDF 6.1.1.** `idf-build.yml` pins
   `v6.1.1`, up from `v6.0.1`, to match the maintainer's workstation. The
-  ESPHome builds are unchanged: they use the IDF their ESPHome version
-  recommends, 5.5.6 at the 2026.11.0 pin.
+  ESPHome builds use the IDF their ESPHome version recommends, which at the
+  2026.12.1 pin below is 6.1.1 as well.
 
   **Built locally,** both from a workstation `sdkconfig` and from
   `sdkconfig.defaults` alone, with no warning from this project's code. CI
   has not run the new pin yet. **Unverified** on a bus.
+- **The ESPHome pin moves to 2026.12.1,** from 2026.11.0. It is the version
+  Home Assistant's ESPHome Device Builder runs, and it builds on ESP-IDF
+  6.1.1, as the native firmware does. 2026.12.1 has the same `cryptography`
+  conflict on Intel macOS as 2026.11.0, so `uv.lock` still leaves that
+  platform out. **Unverified:** `dali_test.yaml` compiles on it; not flashed.
 
 ## v3.2.0
 

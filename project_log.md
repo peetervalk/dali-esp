@@ -36,6 +36,62 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-17 (ESPHome 2026.12.1 and ESP-IDF 6.1.1, uncommitted on `dev` at `db71638`)
+
+Home Assistant's ESPHome Device Builder had updated to 2026.12.1, and
+`dali-1k.yaml` failed to compile there twice, at 00:47 and 00:52; the add-on
+log records only `exit code 1`. Other nodes built on the same add-on version.
+Nothing here touched a device or a bus.
+
+- **2026.12.1 builds ESP-IDF 6.1.1, up from 5.5.6 at 2026.11.0.** Its
+  `ESP_IDF_FRAMEWORK_VERSION_LOOKUP` recommends 6.1.1, with picolibc as the C
+  library.
+- **The failure reproduced locally.** With the pin moved to 2026.12.1,
+  `dali_test.yaml` failed in the same way. With ninja run on to the end, the
+  six `esphome/components/dali` C++ files and the generated `main.cpp` failed,
+  from two causes and nothing else:
+  - picolibc's `<sys/sched.h>` defines `SCHED_IDLE` as 5. ESPHome's
+    `helpers.h` includes `<iterator>`, which reaches it through libstdc++'s
+    `gthr-default.h`, IDF's `pthread.h` and picolibc's `<sys/types.h>`.
+    `DaliSchedState`'s `SCHED_IDLE = 0` then read `5 = 0`.
+  - `dali_light_profile.h:34` called `isfinite` unqualified, and picolibc's
+    `<cmath>` declares only `std::isfinite`.
+  - The C files compiled, but only because of what they include before
+    `dali_scheduler.h`. One that included `<pthread.h>` first would have
+    failed the same way.
+- **The fix:** the four states renamed `DALI_SCHED_*`, and `std::isfinite`
+  with `<cmath>`. `v3.2.0` has both faults.
+- **Builds after the fix:**
+  - `dali_test.yaml` compiles on 2026.12.1, with no warning in any of the
+    build logs. The build was incremental over a directory that a manual
+    `ninja -k 0` run had used. That run had configured the bootloader
+    sub-build with an `esp-14.2.0` compiler, which IDF 6.1.1 refuses. Deleting
+    `bootloader` and `bootloader-prefix` cleared it. RAM 146,167 B, flash
+    1,086,814 B.
+  - `dali_test.yaml` compiles on 2026.11.0, on IDF 5.5.6, from an empty build
+    directory, with no warning.
+  - The native firmware builds on IDF 6.1.1 after `idf.py fullclean`, with no
+    warning. The image is 312,480 B, as on 2026-12-14.
+  - All 35 host suites pass.
+- **ESP-IDF 6.1.1 on this workstation,** installed by EIM:
+  - EIM's prerequisite check failed with `[FAIL] pip:
+    C:\msys64\ucrt64\bin\python3.exe: No module named pip`. EIM takes the
+    first `python3` on `PATH`, and `C:\msys64\ucrt64\bin` is on the user
+    `PATH`. Started from a shell without it, EIM fell back to a CPython with
+    pip and installed, with the venv on its own Python 3.11.15.
+  - Its failed attempts had prepended `C:\Espressif\tools\python`, its
+    `Scripts`, and v6.0.1's `xtensa-esp-elf-gdb\16.3_20250913\...\bin` to the
+    user `PATH`. All three were removed.
+  - This EIM's generated `Microsoft.v6.1.1.PowerShell_profile.ps1` sets
+    `IDF_PATH`, `IDF_TOOLS_PATH` and `IDF_PYTHON_ENV_PATH`. The 2026-12-14
+    entry below found a profile that did not, on the other workstation; that
+    finding holds for the EIM build it was made with, not for every one.
+
+Not covered:
+
+- A device. Nothing was flashed.
+- CI on the new pin.
+
 ### Verified locally on 2026-12-14 (native firmware on ESP-IDF 6.1.1, code at `76c51f6`)
 
 The operator replaced ESP-IDF 6.0.1 with 6.1.1, installed by EIM, and asked

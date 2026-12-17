@@ -151,7 +151,7 @@ jobs:
     # have caught poll_on_event breaking validation on 2026-08-12.
     #
     # One check per config rather than one command over all of them: when a
-    # config that pins a release ref fails, that is a different finding from a
+    # config that names a release ref fails, that is a different finding from a
     # broken schema, and it should be legible as such in the checks list
     # instead of buried in a shared log.
     strategy:

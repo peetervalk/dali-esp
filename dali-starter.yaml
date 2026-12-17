@@ -17,7 +17,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/peetervalk/dali-esp.git
-      ref: v3.2.0
+      ref: main   # the latest release; set a release tag to hold a version
     components: [dali]
     refresh: 0s
 

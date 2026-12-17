@@ -293,9 +293,9 @@ typedef struct {
      * forward frame intervened. A duplicate, not a timing signal. */
     volatile uint32_t rx_reply_superseded;
     /* No longer incremented. It counted event-shaped frames dropped because
-     * the scheduler was in SCHED_TX or WAIT_SETTLE when they were decoded;
-     * those are now routed in every state. Kept so the struct layout and the
-     * `stats` output stay stable. */
+     * the scheduler was in DALI_SCHED_TX or DALI_SCHED_WAIT_SETTLE when they
+     * were decoded; those are now routed in every state. Kept so the struct
+     * layout and the `stats` output stay stable. */
     volatile uint32_t rx_event_unroutable;
     /* Event-shaped frame in a routable state with no subscriber registered.
      * A fact about how this build is wired, not about the bus. */

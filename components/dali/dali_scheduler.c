@@ -188,7 +188,7 @@ static bool sched_observation_can_match_active_reply(
         return false;
     }
 
-    if (s_state == SCHED_WAIT_REPLY) {
+    if (s_state == DALI_SCHED_WAIT_REPLY) {
         return sched_observation_in_reply_window(observation, decoded_backward);
     }
 
@@ -197,7 +197,7 @@ static bool sched_observation_can_match_active_reply(
      * the logical state is still WAIT_SETTLE. Only captured timestamps can
      * prove that such an observation belongs to the final transmission.
      */
-    return s_state == SCHED_WAIT_SETTLE &&
+    return s_state == DALI_SCHED_WAIT_SETTLE &&
            observation->has_timestamps &&
            sched_observation_in_reply_window(observation, decoded_backward);
 }
@@ -232,8 +232,8 @@ static uint8_t sched_reply_error_priority(DaliError error)
  * Note the asymmetry with the decoded-frame path in
  * dali_sched_notify_rx_observation(), which refuses to latch a frame once an
  * error is present: here the clear is unconditional, so in-window noise beats a
- * clean reply whichever arrived first. SCHED_WAIT_REPLY then tests this error
- * before the decoded frame, which is the same precedence a third time.
+ * clean reply whichever arrived first. DALI_SCHED_WAIT_REPLY then tests this
+ * error before the decoded frame, which is the same precedence a third time.
  *
  * That is intentional, not an oversight. An address that answers cleanly *and*
  * puts frame-like activity into the same window is genuinely ambiguous — two
@@ -617,15 +617,16 @@ static SchedIgnoreReason sched_classify_ignored(
 /*
  * Hand an event-shaped frame to the subscribers, in any scheduler state.
  *
- * This used to admit only SCHED_IDLE and SCHED_WAIT_REPLY, and everything else
- * was counted rx_event_unroutable and dropped. That lost real events, and not
- * only during walks: when a frame was queued while a control device's event was
- * on the wire, dali_phy_tx() waited for the event to end and then transmitted,
- * and the RX decode that completed the event ran only after that, with the
- * scheduler in WAIT_SETTLE. Every event overlapping the start of a queued frame
- * went nowhere -- for headless dispatch, a button press that did nothing.
+ * This used to admit only DALI_SCHED_IDLE and DALI_SCHED_WAIT_REPLY, and
+ * everything else was counted rx_event_unroutable and dropped. That lost real
+ * events, and not only during walks: when a frame was queued while a control
+ * device's event was on the wire, dali_phy_tx() waited for the event to end
+ * and then transmitted, and the RX decode that completed the event ran only
+ * after that, with the scheduler in DALI_SCHED_WAIT_SETTLE. Every event
+ * overlapping the start of a queued frame went nowhere -- for headless
+ * dispatch, a button press that did nothing.
  * dali_phy_tx() now declines with DALI_ERR_BUS_ACTIVE instead, but an event
- * can still finish decoding during SCHED_TX's guard or a settle wait.
+ * can still finish decoding during DALI_SCHED_TX's guard or a settle wait.
  *
  * Nothing here needs the gate. Our own frames never reach this point (the PHY
  * drops RX through TX and the settle after it), so a decoded 16/24-bit frame is
@@ -722,7 +723,7 @@ static void sched_clear_active_for_reset(void)
     memset(&s_sequence_result, 0, sizeof(s_sequence_result));
     s_sequence_result.failed_step = DALI_SEQUENCE_NO_FAILED_STEP;
     memset(&s_reply_frame, 0, sizeof(s_reply_frame));
-    s_state = SCHED_IDLE;
+    s_state = DALI_SCHED_IDLE;
     s_send_count = 0u;
     s_pair_intervened = false;
     s_pair_restarted = false;
@@ -789,7 +790,7 @@ static bool sched_apply_reset_if_requested(void)
     s_reset_completion_cb = NULL;
     s_reset_completion_ctx = NULL;
 
-    if (s_state != SCHED_IDLE) {
+    if (s_state != DALI_SCHED_IDLE) {
         if (s_active_is_sequence) {
             cancel_active_sequence = true;
             active_sequence_cb = s_active_sequence.on_complete;
@@ -911,7 +912,7 @@ DaliError dali_sched_init(const DaliSchedOps *ops)
     s_q_admitted      = 0u;
     s_q_rejected_full = 0u;
     s_q_rejected_busy = 0u;
-    s_state       = SCHED_IDLE;
+    s_state       = DALI_SCHED_IDLE;
     s_send_count  = 0u;
     s_pair_intervened = false;
     s_pair_restarted  = false;
@@ -982,7 +983,7 @@ next:
 
     switch (s_state) {
 
-        case SCHED_IDLE: {
+        case DALI_SCHED_IDLE: {
             SchedQueueEntry entry;
             bool got_item;
             SCHED_ENTER_CRITICAL();
@@ -996,7 +997,7 @@ next:
              * setting the state before it is loaded below is safe.
              */
             if (got_item) {
-                s_state = SCHED_TX;
+                s_state = DALI_SCHED_TX;
             }
             SCHED_EXIT_CRITICAL();
             if (!got_item) {
@@ -1022,11 +1023,11 @@ next:
             s_reply_received = false;
             s_reply_intervened = false;
             s_reply_error = DALI_OK;
-            s_state = SCHED_TX;
+            s_state = DALI_SCHED_TX;
             goto next;
         }
 
-        case SCHED_TX: {
+        case DALI_SCHED_TX: {
             uint32_t now_us = sched_now_us();
             if (s_active.send_twice && s_send_count == 1u && s_pair_intervened) {
                 s_pair_intervened = false;
@@ -1034,9 +1035,9 @@ next:
                     ESP_LOGE(TAG, "send-twice pair split twice");
                     if (sched_finish_active_step(DALI_SCHED_INTERVENED_ERROR,
                                                  NULL)) {
-                        s_state = SCHED_TX;
+                        s_state = DALI_SCHED_TX;
                     } else {
-                        s_state = SCHED_IDLE;
+                        s_state = DALI_SCHED_IDLE;
                     }
                     goto next;
                 }
@@ -1060,9 +1061,9 @@ next:
                 sched_send_twice_window_missed(now_us, true)) {
                 ESP_LOGE(TAG, "send-twice window missed");
                 if (sched_finish_active_step(DALI_ERR_TIMING, NULL)) {
-                    s_state = SCHED_TX;
+                    s_state = DALI_SCHED_TX;
                 } else {
-                    s_state = SCHED_IDLE;
+                    s_state = DALI_SCHED_IDLE;
                 }
                 goto next;
             }
@@ -1102,9 +1103,9 @@ next:
                  * when the PHY cannot say how much of the frame reached the bus. */
                 sched_arm_tx_gap(sched_now_us(), DALI_FORWARD_INTERFRAME_US);
                 if (sched_finish_active_step(err, NULL)) {
-                    s_state = SCHED_TX;
+                    s_state = DALI_SCHED_TX;
                 } else {
-                    s_state = SCHED_IDLE;
+                    s_state = DALI_SCHED_IDLE;
                 }
                 goto next;
             }
@@ -1138,24 +1139,24 @@ next:
                 sched_send_twice_window_missed(tx_return_us, false)) {
                 ESP_LOGE(TAG, "send-twice window crossed during phy_tx");
                 if (sched_finish_active_step(DALI_ERR_TIMING, NULL)) {
-                    s_state = SCHED_TX;
+                    s_state = DALI_SCHED_TX;
                 } else {
-                    s_state = SCHED_IDLE;
+                    s_state = DALI_SCHED_IDLE;
                 }
                 goto next;
             }
             s_state_entered_ms = s_ops.get_tick_ms();
-            s_state = SCHED_WAIT_SETTLE;
+            s_state = DALI_SCHED_WAIT_SETTLE;
             return;   /* wait for settle period before proceeding */
         }
 
-        case SCHED_WAIT_SETTLE: {
+        case DALI_SCHED_WAIT_SETTLE: {
             if (elapsed_ms(s_state_entered_ms) < DALI_SETTLE_MS) {
                 return;   /* not enough time elapsed yet */
             }
             /* Send-twice: if first send just completed, do the second */
             if (s_active.send_twice && s_send_count == 1u) {
-                s_state = SCHED_TX;
+                s_state = DALI_SCHED_TX;
                 goto next;
             }
             if (s_active.needs_reply) {
@@ -1164,28 +1165,28 @@ next:
                  * task was delayed in WAIT_SETTLE.
                  */
                 s_state_entered_ms = s_ops.get_tick_ms();
-                s_state = SCHED_WAIT_REPLY;
+                s_state = DALI_SCHED_WAIT_REPLY;
                 return;
             }
             /* No reply needed — transaction complete */
             if (sched_finish_active_step(DALI_OK, NULL)) {
-                s_state = SCHED_TX;
+                s_state = DALI_SCHED_TX;
             } else {
-                s_state = SCHED_IDLE;
+                s_state = DALI_SCHED_IDLE;
             }
             goto next;
         }
 
-        case SCHED_WAIT_REPLY: {
+        case DALI_SCHED_WAIT_REPLY: {
             if (s_reply_intervened) {
                 s_reply_intervened = false;
                 s_reply_received = false;
                 s_reply_error = DALI_OK;
                 if (sched_finish_active_step(DALI_SCHED_INTERVENED_ERROR,
                                              NULL)) {
-                    s_state = SCHED_TX;
+                    s_state = DALI_SCHED_TX;
                 } else {
-                    s_state = SCHED_IDLE;
+                    s_state = DALI_SCHED_IDLE;
                 }
                 goto next;
             }
@@ -1210,13 +1211,13 @@ next:
                  */
                 if (reply_error != DALI_ERR_RX_ACTIVITY &&
                     sched_retry_active_step()) {
-                    s_state = SCHED_TX;
+                    s_state = DALI_SCHED_TX;
                     goto next;
                 }
                 if (sched_finish_active_step(reply_error, NULL)) {
-                    s_state = SCHED_TX;
+                    s_state = DALI_SCHED_TX;
                 } else {
-                    s_state = SCHED_IDLE;
+                    s_state = DALI_SCHED_IDLE;
                 }
                 goto next;
             }
@@ -1224,22 +1225,22 @@ next:
                 DaliFrame reply = s_reply_frame;
                 s_reply_received = false;
                 if (sched_finish_active_step(DALI_OK, &reply)) {
-                    s_state = SCHED_TX;
+                    s_state = DALI_SCHED_TX;
                 } else {
-                    s_state = SCHED_IDLE;
+                    s_state = DALI_SCHED_IDLE;
                 }
                 goto next;
             }
             if (elapsed_ms(s_state_entered_ms) >= DALI_REPLY_TIMEOUT_MS) {
                 g_dali_stats.reply_timeouts++;
                 if (sched_retry_active_step()) {
-                    s_state = SCHED_TX;
+                    s_state = DALI_SCHED_TX;
                     goto next;
                 }
                 if (sched_finish_active_step(DALI_ERR_TIMEOUT, NULL)) {
-                    s_state = SCHED_TX;
+                    s_state = DALI_SCHED_TX;
                 } else {
-                    s_state = SCHED_IDLE;
+                    s_state = DALI_SCHED_IDLE;
                 }
                 goto next;
             }
@@ -1582,7 +1583,7 @@ bool dali_sched_is_quiescent(void)
         return false;
     }
     SCHED_ENTER_CRITICAL();
-    quiescent = s_state == SCHED_IDLE &&
+    quiescent = s_state == DALI_SCHED_IDLE &&
                 s_q_count == 0u &&
                 !s_reset_requested &&
                 !s_reset_applying;

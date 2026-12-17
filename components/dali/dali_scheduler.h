@@ -32,10 +32,10 @@
  * Scheduler state machine states
  * --------------------------------------------------------------------------*/
 typedef enum {
-    SCHED_IDLE        = 0,
-    SCHED_TX          = 1,
-    SCHED_WAIT_SETTLE = 2,
-    SCHED_WAIT_REPLY  = 3,
+    DALI_SCHED_IDLE        = 0,
+    DALI_SCHED_TX          = 1,
+    DALI_SCHED_WAIT_SETTLE = 2,
+    DALI_SCHED_WAIT_REPLY  = 3,
 } DaliSchedState;
 
 /* ---------------------------------------------------------------------------
@@ -331,9 +331,9 @@ DaliSchedState dali_sched_state(void);
  * pending. Intended for an exclusive workflow to wait until previously
  * admitted work has drained before it starts enqueueing.
  *
- * A dequeued transaction leaves SCHED_IDLE inside the same critical section
- * that removed it from the queue, so there is no instant at which work taken
- * off the queue reads as drained.
+ * A dequeued transaction leaves DALI_SCHED_IDLE inside the same critical
+ * section that removed it from the queue, so there is no instant at which work
+ * taken off the queue reads as drained.
  */
 bool dali_sched_is_quiescent(void);
 

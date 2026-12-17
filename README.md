@@ -145,8 +145,13 @@ The native ESP-IDF serial firmware passes no persistence hooks at all, so a back
 
 A bus with two lamp groups, one individually addressed lamp, and a DALI-2 multi-sensor (e.g. Steinel HF 360 II) at short address 0:
 
-The example pins `v3.2.0`, the current release. `dev` carries newer work;
-compile and test it separately before pointing an installation at it.
+The example follows `main`, which moves only when a release is tagged, so a
+rebuild picks up the latest release with no edit. A release that changes the
+YAML says so at the top of its [CHANGELOG.md](CHANGELOG.md) section. To hold a
+version, set `ref:` to one of the
+[release tags](https://github.com/peetervalk/dali-esp/releases). `dev`
+carries newer work; compile and test it separately before pointing an
+installation at it.
 
 ```yaml
 esp32:
@@ -158,7 +163,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/peetervalk/dali-esp.git
-      ref: v3.2.0
+      ref: main
     components: [dali]
 
 dali:
