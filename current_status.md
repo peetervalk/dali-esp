@@ -19,7 +19,7 @@ constraints, the documentation rules, and the build, test and CI notes.
 
 | | |
 |---|---|
-| Latest tag | `v3.2.0`. `main` is the tag, and the tagged tree pins it |
+| Latest tag | `v3.2.1`. `main` is the tag |
 | Next release | Not planned. What `dev` changes after the tag collects in `CHANGELOG.md` under *Unreleased* |
 | `dev` vs `main` | `dev` carries everything since the tag |
 
@@ -36,9 +36,15 @@ Two defects in `v2.0.0`, fixed in `v3.0.0`, matter to anyone still running it:
 
 `CHANGELOG.md`, *v3.0.0*, lists the rest under *Fixed*.
 
-`dali-starter.yaml` and the README example pin the tag, so a new installation
-gets released code. Pointing an installation at `dev` is a deliberate move:
-compile and test that build first.
+**`v3.2.0` does not compile on ESPHome 2026.12,** which builds on ESP-IDF
+6.1.1. An installation whose config names `ref: v3.2.0` fails its next build
+once Home Assistant's ESPHome builder is on 2026.12; `v3.2.1` fixes it.
+`CHANGELOG.md`, *v3.2.1*, *Fixed*, has the cause.
+
+`dali-starter.yaml` and the README example follow `main`, which moves only
+when a release is tagged. An installation built from them gets released code,
+and picks up each release at its next build. Pointing an installation at
+`dev` is a deliberate move: compile and test that build first.
 
 **What is deployed is not recorded here.** The site configurations live in
 Home Assistant. Nothing in this repository is evidence of what a device runs,
@@ -588,6 +594,10 @@ Facts about the code as it stands. Each has its fix, decision or measurement in
   device groups*.
 - **Backups do not hold scenes or type-specific instance settings,** such as
   Part 303 hold and report timers.
+- **The Bank 0 identity read assumes the 2014 layout.** It reads
+  `0x03`–`0x14` on every unit. Gear built to IEC 62386-102:2009 ends Bank 0 at
+  `0x0E`. If it stays silent past that, it gets no identity, and no backup
+  anchor. *Bank 0 identity on 2009-edition gear*.
 
 **Writes and read-back**
 

@@ -411,7 +411,7 @@ void test_generic_query_enqueues_and_completes_with_reply(void)
 
     s_tick_ms += DALI_SETTLE_MS;
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     dali_sched_notify_rx(&reply);
     dali_sched_run();
@@ -540,19 +540,19 @@ void test_config_enqueue_sends_twice(void)
     TEST_ASSERT_EQUAL_UINT8(1u, s_tx_count);
     TEST_ASSERT_EQUAL_HEX32(0x0B20u, s_last_tx.data);
     TEST_ASSERT_EQUAL_UINT8(16u, s_last_tx.bit_length);
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
 
     advance_to_next_forward();
     dali_sched_run();
     TEST_ASSERT_EQUAL_UINT8(2u, s_tx_count);
     TEST_ASSERT_EQUAL_HEX32(0x0B20u, s_last_tx.data);
     TEST_ASSERT_EQUAL_UINT8(16u, s_last_tx.bit_length);
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
 
     s_tick_ms += DALI_SETTLE_MS;
     dali_sched_run();
     TEST_ASSERT_EQUAL_UINT8(2u, s_tx_count);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_set_dtr_enqueues_special_frame(void)
@@ -563,12 +563,12 @@ void test_set_dtr_enqueues_special_frame(void)
     TEST_ASSERT_EQUAL_UINT8(1u, s_tx_count);
     TEST_ASSERT_EQUAL_HEX32(0xC57Fu, s_last_tx.data);
     TEST_ASSERT_EQUAL_UINT8(16u, s_last_tx.bit_length);
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
 
     s_tick_ms += DALI_SETTLE_MS;
     dali_sched_run();
     TEST_ASSERT_EQUAL_UINT8(1u, s_tx_count);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_config_with_dtr0_sequences_load_before_send_twice_config(void)
@@ -598,7 +598,7 @@ void test_config_with_dtr0_sequences_load_before_send_twice_config(void)
     s_tick_ms += DALI_SETTLE_MS;
     dali_sched_run();
     TEST_ASSERT_EQUAL_UINT8(3u, s_tx_count);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_config_with_dtr0_rejects_non_dtr0_configs(void)
@@ -667,7 +667,7 @@ void test_query_status_short_address_completes_with_reply(void)
 
     s_tick_ms += DALI_SETTLE_MS;
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     dali_sched_notify_rx(&reply);
     dali_sched_run();

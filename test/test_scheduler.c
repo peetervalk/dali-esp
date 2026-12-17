@@ -421,7 +421,7 @@ void test_simple_send(void)
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
     TEST_ASSERT_EQUAL_HEX32(0x0080u, g_mock_last_tx.data);
     TEST_ASSERT_EQUAL_UINT8(16u, g_mock_last_tx.bit_length);
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
     TEST_ASSERT_EQUAL(0, g_cb_count);
 
     /* Still in settle — should not advance */
@@ -436,7 +436,7 @@ void test_simple_send(void)
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);   /* no extra TX */
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_OK, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_trace_callback_reports_tx_from_task_context(void)
@@ -588,13 +588,13 @@ void test_send_twice(void)
     /* First TX */
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
 
     /* The repeat waits for both RX handoff and the forward-frame gap. */
     advance_to_next_forward();
     dali_sched_run();
     TEST_ASSERT_EQUAL(2, g_mock_tx_count);
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
     TEST_ASSERT_EQUAL(0, g_cb_count);   /* not done yet */
 
     /* After second settle: complete */
@@ -603,7 +603,7 @@ void test_send_twice(void)
     TEST_ASSERT_EQUAL(2, g_mock_tx_count);   /* no third TX */
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_OK, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 /* 3. Reply received within timeout */
@@ -623,7 +623,7 @@ void test_reply_received(void)
 
     advance_past_settle();
     dali_sched_run();   /* WAIT_SETTLE → WAIT_REPLY */
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
     TEST_ASSERT_EQUAL(0, g_cb_count);
 
     inject_reply(0xAFu, 8u);
@@ -632,7 +632,7 @@ void test_reply_received(void)
     TEST_ASSERT_EQUAL(DALI_OK, g_cb_result);
     TEST_ASSERT_EQUAL_HEX32(0xAFu, g_cb_reply.data);
     TEST_ASSERT_EQUAL_UINT8(8u, g_cb_reply.bit_length);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_frame_like_rx_activity_completes_reply_with_distinct_error(void)
@@ -648,7 +648,7 @@ void test_frame_like_rx_activity_completes_reply_with_distinct_error(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     inject_rx_activity(DALI_REPLY_WINDOW_OPEN_US,
                        DALI_REPLY_WINDOW_OPEN_US +
@@ -684,7 +684,7 @@ void test_reply_between_minimum_and_nominal_settling_is_accepted(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     TEST_ASSERT_EQUAL_UINT32(5500u, (uint32_t)DALI_REPLY_WINDOW_OPEN_US);
 
@@ -729,7 +729,7 @@ void test_decoded_backward_frame_is_accepted_from_the_phy_rx_floor(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     TEST_ASSERT_EQUAL_UINT32(1664u, (uint32_t)DALI_TX_STOP_BITS_US);
     TEST_ASSERT_EQUAL_UINT32((uint32_t)DALI_TX_STOP_BITS_US +
@@ -946,7 +946,7 @@ void test_in_window_malformed_spends_a_retry_and_second_attempt_succeeds(void)
     uint32_t tx1_us = g_mock_time_us;
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     /* Short/ambiguous activity: stays MALFORMED rather than being promoted to
      * RX_ACTIVITY, so it is a candidate for the retry. */
@@ -975,7 +975,7 @@ void test_in_window_malformed_spends_a_retry_and_second_attempt_succeeds(void)
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_OK, g_cb_result);
     TEST_ASSERT_EQUAL_HEX32(0xAFu, g_cb_reply.data);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_in_window_overflow_spends_a_retry(void)
@@ -1035,7 +1035,7 @@ void test_in_window_malformed_reports_error_once_the_budget_is_gone(void)
     uint32_t tx2_us = g_mock_time_us;
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     /* Same noise on the second attempt, with nothing left to spend. */
     inject_rx_activity(tx2_us + DALI_REPLY_WINDOW_OPEN_US + 1000u,
@@ -1048,7 +1048,7 @@ void test_in_window_malformed_reports_error_once_the_budget_is_gone(void)
     TEST_ASSERT_EQUAL(DALI_ERR_MALFORMED, g_cb_result);
     TEST_ASSERT_EQUAL(2, g_mock_tx_count);
     TEST_ASSERT_EQUAL_UINT32(1u, g_dali_stats.tx_retries);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_timestamped_activity_survives_delayed_wait_settle_state(void)
@@ -1061,7 +1061,7 @@ void test_timestamped_activity_survives_delayed_wait_settle_state(void)
     TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue(&txn));
 
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
     advance_time_ms(8u);
     inject_rx_activity(DALI_REPLY_WINDOW_OPEN_US,
                        DALI_REPLY_WINDOW_OPEN_US +
@@ -1070,7 +1070,7 @@ void test_timestamped_activity_survives_delayed_wait_settle_state(void)
                        DALI_ERR_MALFORMED);
 
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
     dali_sched_run();
 
     TEST_ASSERT_EQUAL(1, g_cb_count);
@@ -1213,7 +1213,7 @@ void test_timestamped_reply_survives_delayed_wait_settle_state(void)
     TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue(&txn));
 
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
     advance_time_ms(8u);
     DaliPhyRxObservation observation = {
         .result = DALI_OK,
@@ -1226,7 +1226,7 @@ void test_timestamped_reply_survives_delayed_wait_settle_state(void)
     dali_sched_notify_rx_observation(&observation);
 
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
     dali_sched_run();
 
     TEST_ASSERT_EQUAL(1, g_cb_count);
@@ -1337,14 +1337,14 @@ void test_stray_rx_while_idle_is_ignored(void)
      * transaction: the query waits out the multi-master gap after it. */
     dali_sched_run();
     TEST_ASSERT_EQUAL(0, g_mock_tx_count);
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
     advance_past_foreign_gap();
 
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     advance_time_ms(DALI_REPLY_TIMEOUT_MS);
     dali_sched_run();
@@ -1372,7 +1372,7 @@ void test_stale_duplicate_rx_does_not_overwrite_latched_reply(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     inject_reply(0xAAu, 8u);
     inject_reply(0xBBu, 8u);
@@ -1406,7 +1406,7 @@ void test_reply_accepted_when_run_delayed_past_window(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     /* PHY delivers reply while scheduler is still in WAIT_REPLY */
     inject_reply(0xAFu, 8u);
@@ -1488,14 +1488,14 @@ void test_late_rx_after_reply_timeout_is_ignored(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     /* Tick crosses boundary and run() fires the timeout — no reply injected */
     advance_time_ms(DALI_REPLY_TIMEOUT_MS);
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_ERR_TIMEOUT, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 
     /* Late reply from device arrives after timeout — must be ignored */
     inject_reply(0xAFu, 8u);
@@ -1535,12 +1535,12 @@ void test_timestamped_late_reply_after_timeout_counts_as_late(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     advance_time_ms(DALI_REPLY_TIMEOUT_MS);
     dali_sched_run();
     TEST_ASSERT_EQUAL(DALI_ERR_TIMEOUT, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 
     DaliPhyRxObservation observation = {
         .result         = DALI_OK,
@@ -1805,7 +1805,7 @@ void test_24bit_rx_during_settle_is_routed(void)
     TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue(&txn));
 
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
 
     inject_event(0x00840Cu);
     dali_sched_run();
@@ -1813,7 +1813,7 @@ void test_24bit_rx_during_settle_is_routed(void)
     TEST_ASSERT_EQUAL(1, g_event_count);
     TEST_ASSERT_EQUAL_HEX32(0x00840Cu, g_event_frame.data);
     TEST_ASSERT_EQUAL(0, g_cb_count);
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
     TEST_ASSERT_EQUAL_UINT32(1u, g_dali_stats.unsolicited_events_routed);
     TEST_ASSERT_EQUAL_UINT32(0u, g_dali_stats.rx_ignored_outside_reply);
     TEST_ASSERT_EQUAL_UINT32(0u, g_dali_stats.rx_event_unroutable);
@@ -1827,8 +1827,8 @@ void test_24bit_rx_during_settle_is_routed(void)
 
 /*
  * An event decoded while the next frame waits out the inter-frame guard is
- * routed too. The scheduler sits in SCHED_TX for the whole guard, on a quiet
- * bus, and that state used to drop events as well.
+ * routed too. The scheduler sits in DALI_SCHED_TX for the whole guard, on a
+ * quiet bus, and that state used to drop events as well.
  */
 void test_event_during_tx_guard_is_routed(void)
 {
@@ -1847,7 +1847,7 @@ void test_event_during_tx_guard_is_routed(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
 
     const uint32_t event_us = g_mock_time_us;
@@ -1900,7 +1900,7 @@ void test_event_on_the_wire_before_a_queued_query_is_routed(void)
     };
     TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue(&query));
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
 
     DaliPhyRxObservation event = {
         .result         = DALI_OK,
@@ -1916,7 +1916,7 @@ void test_event_on_the_wire_before_a_queued_query_is_routed(void)
 
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     DaliPhyRxObservation reply = {
         .result         = DALI_OK,
@@ -1954,7 +1954,7 @@ void test_unsolicited_24bit_during_reply_window_invalidates_query(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     inject_event(0x123456u);
     /* This backward frame belongs to unknown bus traffic, not our query. */
@@ -1964,7 +1964,7 @@ void test_unsolicited_24bit_during_reply_window_invalidates_query(void)
     TEST_ASSERT_EQUAL(DALI_SCHED_INTERVENED_ERROR, g_cb_result);
     TEST_ASSERT_EQUAL_UINT8(0u, g_cb_reply.bit_length);
     TEST_ASSERT_EQUAL(1, g_event_count);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
     TEST_ASSERT_EQUAL_UINT32(1u, g_dali_stats.unsolicited_events_routed);
     TEST_ASSERT_EQUAL_UINT32(1u, g_dali_stats.rx_ignored_outside_reply);
@@ -1995,13 +1995,13 @@ void test_16bit_frame_during_reply_window_invalidates_query(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     inject_reply(0x1234u, 16u);
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_SCHED_INTERVENED_ERROR, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
     TEST_ASSERT_EQUAL_UINT32(1u, g_dali_stats.rx_ignored_outside_reply);
     /* No event callback is registered in this test, so the intervening 16-bit
@@ -2082,7 +2082,7 @@ void test_reply_timeout_exhausted(void)
     TEST_ASSERT_EQUAL(DALI_ERR_TIMEOUT, g_cb_result);
     TEST_ASSERT_EQUAL_UINT32(1u, g_dali_stats.reply_timeouts);
     TEST_ASSERT_EQUAL_UINT32(0u, g_dali_stats.tx_retries);   /* no retry */
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_sequence_runs_all_steps_before_next_queue_entry(void)
@@ -2148,7 +2148,7 @@ void test_sequence_runs_all_steps_before_next_queue_entry(void)
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_OK, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_seven_step_sequence_stays_contiguous_before_next_queue_entry(void)
@@ -2208,7 +2208,7 @@ void test_seven_step_sequence_stays_contiguous_before_next_queue_entry(void)
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_OK, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_next_forward_waits_for_minimum_gap(void)
@@ -2231,7 +2231,7 @@ void test_next_forward_waits_for_minimum_gap(void)
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
     TEST_ASSERT_EQUAL(1, g_cb_count);
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
 
     g_mock_time_us = DALI_FORWARD_INTERFRAME_US - 1u;
     dali_sched_run();
@@ -2260,7 +2260,7 @@ void test_forward_gap_handles_microsecond_clock_wrap(void)
     advance_past_settle();
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
 
     g_mock_time_us = first_done_us + DALI_FORWARD_INTERFRAME_US - 1u;
     dali_sched_run();
@@ -2326,7 +2326,7 @@ void test_send_twice_accepts_exact_100ms_window(void)
 
     TEST_ASSERT_EQUAL(2, g_mock_tx_count);
     TEST_ASSERT_EQUAL(0, g_cb_count);
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
     advance_past_settle();
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_cb_count);
@@ -2379,7 +2379,7 @@ void test_send_twice_rejects_repeat_start_at_deadline(void)
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_ERR_TIMING, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_send_twice_rejects_late_repeat_before_phy(void)
@@ -2402,7 +2402,7 @@ void test_send_twice_rejects_late_repeat_before_phy(void)
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_ERR_TIMING, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_send_twice_rejects_delay_after_microsecond_clock_wrap(void)
@@ -2459,7 +2459,7 @@ void test_send_twice_detects_phy_crossing_deadline(void)
     TEST_ASSERT_EQUAL(2, g_trace_count);
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_ERR_TIMING, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
 
     const uint32_t second_done_us = first_done_us +
                                     DALI_SEND_TWICE_WINDOW_US + 1u;
@@ -2497,7 +2497,7 @@ void test_send_twice_phy_error_takes_precedence_over_late_completion(void)
     TEST_ASSERT_EQUAL(2, g_mock_tx_count);
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_ERR_BUS_STUCK, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_phy_error_arms_gap_before_following_transaction(void)
@@ -2520,7 +2520,7 @@ void test_phy_error_arms_gap_before_following_transaction(void)
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_ERR_BUS_STUCK, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
 
     g_mock_tx_result = DALI_OK;
     g_mock_time_us = failed_tx_duration_us +
@@ -2549,7 +2549,7 @@ void test_send_twice_retry_starts_a_fresh_window(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
     TEST_ASSERT_EQUAL(2, g_mock_tx_count);
 
     /* Delay well beyond the original pair's deadline before retrying. The
@@ -2608,7 +2608,7 @@ void test_sequence_reports_send_twice_timing_failure(void)
     TEST_ASSERT_EQUAL(DALI_ERR_TIMING, g_seq_result);
     TEST_ASSERT_EQUAL_UINT8(1u, g_seq_failed_step);
     TEST_ASSERT_FALSE(g_seq_has_reply);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_reset_cancels_active_and_queued_callbacks_once(void)
@@ -2641,19 +2641,19 @@ void test_reset_cancels_active_and_queued_callbacks_once(void)
     TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue(&queued));
     TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue_sequence(&sequence));
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
 
     TEST_ASSERT_EQUAL(DALI_OK,
                       dali_sched_request_reset(on_reset_done, &done_capture));
     TEST_ASSERT_TRUE(dali_sched_reset_pending());
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
     TEST_ASSERT_EQUAL(DALI_ERR_BUSY,
                       dali_sched_request_reset(NULL, NULL));
     TEST_ASSERT_EQUAL(DALI_ERR_BUSY, dali_sched_enqueue(&queued));
     TEST_ASSERT_EQUAL(0, active_capture.calls);
 
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
     TEST_ASSERT_FALSE(dali_sched_reset_pending());
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
 
@@ -2710,10 +2710,10 @@ void test_reset_active_sequence_preserves_partial_result(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
     inject_reply(0x5Au, 8u);
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
 
     TEST_ASSERT_EQUAL(DALI_OK,
@@ -2732,7 +2732,7 @@ void test_reset_active_sequence_preserves_partial_result(void)
     TEST_ASSERT_EQUAL_UINT8(1u, sequence_capture.order);
     TEST_ASSERT_EQUAL(1, done_capture.calls);
     TEST_ASSERT_EQUAL_UINT8(2u, done_capture.order);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
 }
 
@@ -2768,7 +2768,7 @@ void test_reset_requested_from_completion_prevents_next_tx(void)
     TEST_ASSERT_TRUE(first_capture.reset.pending_during_callback);
     TEST_ASSERT_EQUAL_UINT8(3u, first_capture.reset.order);
     TEST_ASSERT_FALSE(dali_sched_reset_pending());
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
 
     dali_sched_run();
@@ -2792,12 +2792,12 @@ void test_reset_preserves_active_forward_gap(void)
     TEST_ASSERT_TRUE(dali_sched_reset_pending());
     TEST_ASSERT_EQUAL(DALI_ERR_BUSY, dali_sched_enqueue(&second));
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
     TEST_ASSERT_FALSE(dali_sched_reset_pending());
     TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue(&second));
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
 
     g_mock_time_us = DALI_FORWARD_INTERFRAME_US - 1u;
     dali_sched_run();
@@ -2906,7 +2906,7 @@ void test_sequence_aborts_later_steps_on_tx_error(void)
     TEST_ASSERT_EQUAL(DALI_ERR_BUS_STUCK, g_seq_result);
     TEST_ASSERT_EQUAL_UINT8(1u, g_seq_failed_step);
     TEST_ASSERT_FALSE(g_seq_has_reply);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 
     advance_past_settle();
     dali_sched_run();
@@ -2939,12 +2939,12 @@ void test_sequence_keeps_last_reply_for_completion_callback(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     inject_reply(0x5Au, 8u);
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
 
     advance_past_reply_gap();
     dali_sched_run();
@@ -2987,7 +2987,7 @@ void test_sequence_captures_a_reply_per_step(void)
     dali_sched_run();                 /* step 0 transmitted */
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
     inject_reply(0xAAu, 8u);
     dali_sched_run();
 
@@ -3002,7 +3002,7 @@ void test_sequence_captures_a_reply_per_step(void)
     TEST_ASSERT_EQUAL_HEX32(0x0BA0u, g_mock_last_tx.data);
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
     inject_reply(0xBBu, 8u);
     dali_sched_run();
 
@@ -3053,7 +3053,7 @@ void test_sequence_keeps_earlier_replies_when_a_later_step_fails(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
     inject_reply(0x77u, 8u);
     dali_sched_run();
 
@@ -3065,7 +3065,7 @@ void test_sequence_keeps_earlier_replies_when_a_later_step_fails(void)
     TEST_ASSERT_EQUAL_UINT8(1u, g_seq_full.failed_step);
     TEST_ASSERT_EQUAL_UINT8(2u, g_seq_full.steps_run);
     TEST_ASSERT_EQUAL_HEX8(0x01u, g_seq_full.reply_mask);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 
     /* The reply gathered before the failure must survive the abort. */
     DaliFrame frame = {0u, 0u};
@@ -3248,9 +3248,9 @@ void test_reset_clears_state(void)
 
     TEST_ASSERT_EQUAL(DALI_OK, dali_sched_reset());
     TEST_ASSERT_TRUE(dali_sched_reset_pending());
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
     TEST_ASSERT_FALSE(dali_sched_reset_pending());
 
     /* No further TX calls after reset */
@@ -3291,7 +3291,7 @@ void test_multiple_transactions_in_order(void)
     advance_past_settle();
     dali_sched_run();
     TEST_ASSERT_EQUAL(3, g_mock_tx_count);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_quiescent_reports_active_queued_and_drained_work(void)
@@ -3351,7 +3351,7 @@ void test_reply_holds_next_frame_for_reply_gap_from_its_last_edge(void)
     dali_sched_run();
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_WAIT_REPLY, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
 
     const uint32_t reply_first_edge_us = tx_return_us + 7000u;
     const uint32_t reply_last_edge_us  = reply_first_edge_us + 9u * DALI_BIT_US;
@@ -3514,7 +3514,7 @@ void test_phy_bus_active_keeps_the_step_and_spends_no_retry(void)
     TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue(&query));
     dali_sched_run();
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);   /* the attempt the PHY declined */
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
     TEST_ASSERT_EQUAL(0, g_cb_count);
     TEST_ASSERT_EQUAL_UINT32(1u, g_dali_stats.tx_deferred_rx);
     TEST_ASSERT_EQUAL_UINT32(0u, g_dali_stats.tx_retries);
@@ -3540,7 +3540,7 @@ void test_phy_bus_active_keeps_the_step_and_spends_no_retry(void)
     dali_sched_run();
     TEST_ASSERT_EQUAL(2, g_mock_tx_count);
     TEST_ASSERT_EQUAL_HEX32(0x0B90u, g_mock_last_tx.data);
-    TEST_ASSERT_EQUAL(SCHED_WAIT_SETTLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_SETTLE, dali_sched_state());
 
     advance_past_settle();
     dali_sched_run();
@@ -3583,7 +3583,7 @@ void test_bus_active_on_send_twice_repeat_still_answers_to_the_window(void)
     TEST_ASSERT_EQUAL(2, g_mock_tx_count);
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_ERR_TIMING, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 /* ---------------------------------------------------------------------------
@@ -3611,7 +3611,7 @@ static void send_first_half_of_pair(uint32_t data)
     TEST_ASSERT_EQUAL(1, g_mock_tx_count);
     advance_past_settle();
     dali_sched_run();
-    TEST_ASSERT_EQUAL(SCHED_TX, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_TX, dali_sched_state());
 }
 
 static void observe_between_halves(DaliError result, uint8_t bits,
@@ -3676,7 +3676,7 @@ void test_send_twice_pair_split_twice_reports_intervened(void)
     TEST_ASSERT_EQUAL(2, g_mock_tx_count);
     TEST_ASSERT_EQUAL(1, g_cb_count);
     TEST_ASSERT_EQUAL(DALI_ERR_INTERVENED, g_cb_result);
-    TEST_ASSERT_EQUAL(SCHED_IDLE, dali_sched_state());
+    TEST_ASSERT_EQUAL(DALI_SCHED_IDLE, dali_sched_state());
 }
 
 void test_undecodable_activity_between_halves_sends_the_pair_again(void)

@@ -8,10 +8,11 @@ name: ESP-IDF Build
 # a refactor: main/ is the other consumer of the stack, and only a target build
 # links it.
 #
-# The IDF version is pinned to the one recorded in the tracked sdkconfig header
-# (6.0.1). sdkconfig itself is gitignored, so this build regenerates it from
-# sdkconfig.defaults — which also proves those defaults are sufficient on their
-# own, without a workstation's accumulated menuconfig state.
+# The IDF version is pinned here, to the one the maintainer's workstation
+# builds with (6.1.1); move both together. sdkconfig is gitignored, so this
+# build generates it from sdkconfig.defaults — which also proves those defaults
+# are sufficient on their own, without a workstation's accumulated menuconfig
+# state.
 #
 # Note that components/dali/CMakeLists.txt lists SRCS explicitly. A new .c added
 # there without a CMakeLists entry is silently never compiled; the
@@ -25,7 +26,7 @@ on:
 
 jobs:
   build:
-    name: idf.py build (esp32, IDF 6.0.1)
+    name: idf.py build (esp32, IDF 6.1.1)
     runs-on: ubuntu-latest
 
     steps:
@@ -34,6 +35,6 @@ jobs:
       - name: Build native firmware
         uses: espressif/esp-idf-ci-action@v1
         with:
-          esp_idf_version: v6.0.1
+          esp_idf_version: v6.1.1
           target: esp32
           path: "."

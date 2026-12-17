@@ -180,10 +180,14 @@ ISR -> fixed ring buffer -> task-context frame decoder -> scheduler/protocol
 - **Detail lives in its own file:** verb and argument detail in
   `dali_commands.md`, frame and opcode detail in `dali_protocol.md`, and
   per-capability bus status in `dali_capability_matrix.md`.
-- **Pinned configs describe the tag.** `dali-starter.yaml` and the README's YAML
-  example pin a release, so their comments must stay true of that release.
-  Prose docs describe `dev`. A `dev` change that makes a pinned comment wrong
-  goes on the release checklist in `todo.md`.
+- **Published configs describe `main`.** `dali-starter.yaml` and the README's
+  YAML example follow `ref: main`, so their comments must stay true of the
+  latest release. Prose docs describe `dev`. A `dev` change that makes a
+  published comment wrong goes on the release checklist in `todo.md`.
+- **`main` moves only to release.** Every installation built from those
+  configs takes what lands on `main` at its next build, without opting in. A
+  release that changes the YAML says so at the top of its `CHANGELOG.md`
+  section, with the migration.
 
 ## Build And Test
 
@@ -194,7 +198,8 @@ portable definition of a build — see *CI* below.
 **Local setup:**
 
 - serial port `COM6`
-- ESP-IDF 6.0.1 at `C:\Espressif`
+- ESP-IDF 6.1.1, installed by EIM: the tree at `C:\esp\v6.1.1\esp-idf`, tools
+  and the Python venv under `C:\Espressif\tools`
 - MSYS2 UCRT64 toolchain at `C:\msys64`
 - [uv](https://docs.astral.sh/uv/) 0.13.5 or newer, which supplies ESPHome; run
   it as `uv run esphome`
@@ -205,10 +210,24 @@ the compile still reports success.
 Native firmware:
 
 ```powershell
-. "C:\Espressif\tools\Microsoft.v6.0.1.PowerShell_profile.ps1"
+. "C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1"
 idf.py build
 idf.py -p COM<N> flash monitor
 ```
+
+- **Check that EIM's generated profile sets `IDF_PATH`, `IDF_TOOLS_PATH` and
+  `IDF_PYTHON_ENV_PATH`** in its `$env_var_pairs`. Some EIM builds put the
+  tools on `PATH` and leave all three out. `idf.py` then looks for a Python
+  env under `~\.espressif` and stops before configuring. Add any that are
+  missing: `C:\esp\v6.1.1\esp-idf`, `C:\Espressif\tools` and
+  `C:\Espressif\tools\python\v6.1.1\venv`.
+- **EIM reports `missing pip` when MSYS2 is on `PATH`.** It takes the first
+  `python3` it finds, and MSYS2's has no pip. Start EIM from a PowerShell with
+  `C:\msys64\...` and any active venv removed from `$env:Path`; it then falls
+  back to a CPython that has pip. Do not install pip into MSYS2's Python
+  instead: EIM would build the IDF venv on it, which ESP-IDF does not support.
+- **A build directory configured on another IDF needs `idf.py fullclean`**
+  first.
 
 Host tests:
 
@@ -265,9 +284,9 @@ Four workflows in `.github/workflows/`:
 | Workflow | Covers | Trigger |
 |---|---|---|
 | `host-tests.yml` | The host suites, cmake/ctest over `test/` | push main/dev, PR to main |
-| `idf-build.yml` | Native firmware, `idf.py build` for esp32 on IDF 6.0.1 | push main/dev, PR to main |
+| `idf-build.yml` | Native firmware, `idf.py build` for esp32 on IDF 6.1.1 | push main/dev, PR to main |
 | `esphome-build.yml` | Source/shim/`SRCS` agreement, config discovery, per-config schema validation, and a compile of every `type: local` config, on the ESPHome version `uv.lock` pins | push main/dev, PR to main |
-| `release-packaging.yml` | `esphome compile` from a git tag in an empty directory, on the latest ESPHome | tag `v*`, manual |
+| `release-packaging.yml` | `esphome compile` from a git tag in an empty directory, on the latest ESPHome; then, for a tag, the GitHub Release | tag `v*`, manual |
 
 - **`esphome-build.yml` names no configuration.** `discover` runs `git ls-files
   'dali*.yaml'` and sorts the results by whether `external_components` says
@@ -276,9 +295,11 @@ Four workflows in `.github/workflows/`:
   - A config pinning `type: git` at a ref is only validated. ESPHome would
     fetch and compile that ref instead of the branch, so a 20-minute build
     would report on code the pull request never touched.
-- **A failure on a pinned config does not mean the branch is broken.** The
-  tracked config has drifted out of schema with the ref it names. Either the
-  pin or the config needs updating before release.
+- **A failure on a `type: git` config does not mean the branch is broken.**
+  The tracked config has drifted out of schema with the ref it names, which
+  for `dali-starter.yaml` is `main`. Either the config uses something only
+  `dev` has, which the next release brings to `main`, or the config needs
+  fixing before release.
 - **Do not delete `dali_test.yaml`** without replacing what it covers. If no
   tracked config uses `type: local`, `compile` is skipped and the ESPHome C++
   layer gets no coverage at all. `discover` emits a warning, but the run can
@@ -290,12 +311,21 @@ Four workflows in `.github/workflows/`:
   on purpose. Run inside a repo checkout, it would pass for the wrong reason.
   `workflow_dispatch` takes a ref, so a branch can be packaging-tested before
   it is tagged.
+- **A tag's GitHub Release is published by `release-packaging.yml`,** once the
+  tag has built. Its notes are the tag's own `## vX.Y.Z` section of
+  `CHANGELOG.md`, so a tag whose heading was not renamed fails rather than
+  publishing empty notes. A suffixed tag is a prerelease, and Latest goes only
+  to the newest plain `vX.Y.Z`. A release that already exists is left alone. To
+  release a tag pushed without one, run the workflow by hand with that tag as
+  `ref` and `release` ticked.
 - **The two ESPHome workflows run different versions, on purpose.**
   - `esphome-build.yml` builds the pin, so CI and the development machines
     build the same ESPHome. A new ESPHome release reaches it only as a commit
     that moves the pin, so a red run there is the branch, not upstream.
   - `release-packaging.yml` installs the latest, because that is what a user's
     Home Assistant builds with. A tag can pass one and fail the other.
-- The two builds compile the same `components/dali` C with different
-  toolchains. ESPHome builds with the IDF its version recommends: 5.5.6 at the
-  2026.11.0 pin. The native build pins IDF 6.0.1.
+- The two builds compile the same `components/dali` C through different build
+  systems. ESPHome builds with the IDF its version recommends, through
+  PlatformIO: 6.1.1 at the 2026.12.1 pin, 5.5.6 at 2026.11.0. The native
+  build pins IDF 6.1.1 with `idf.py`. A user on an older ESPHome still builds
+  on IDF 5.5, so the C has to compile on both.

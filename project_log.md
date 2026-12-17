@@ -36,6 +36,181 @@ supersedes.
 
 # Verification history
 
+### Release prep for `v3.2.1`, 2026-12-17 (code at `3ede56f`)
+
+The operator asked for `v3.2.1` once `v3.2.0` was found not to compile on
+ESPHome 2026.12, and for the published configs to follow `main` from this
+release on. Nothing here touched a device or a bus.
+
+- **The ESPHome pin is 2026.12.1,** the newest stable release on PyPI and the
+  version Home Assistant's Device Builder runs.
+- **The builds are the ones in the entry below:** `dali_test.yaml` on
+  2026.12.1 and 2026.11.0, the native firmware on IDF 6.1.1, and 35/35 host
+  suites. None of the code has changed since.
+- **`dali_test.yaml` without its `shell:` block compiles on 2026.12.1** with no
+  warning, from a copy in a build directory of its own.
+- **`dali-starter.yaml` validates against `main`** on 2026.12.1, fetched from
+  GitHub. `main` was still `v3.2.0` then.
+
+**Memory, re-measured.** The README table is updated from this.
+
+| Segment | With `shell:` | Without | Region |
+|---|---|---|---|
+| Static DRAM | 146,167 B (80.9%) | 74,679 B (41.3%) | 180,736 B (`dram0_0_seg`) |
+| ↳ `.bss` | 129,544 B | 58,088 B | |
+| ↳ `.data` | 16,463 B | 16,431 B | |
+| ↳ `.noinit` | 160 B | 160 B | |
+| IRAM (`.text` + `.vectors`) | 79,911 B (61.0%) | 79,911 B (61.0%) | 131,072 B |
+| App image | 1,086,928 B (59.2%) | 936,304 B (51.0%) | 1,835,008 B |
+
+- **Both DRAM columns grew 2,443 B since `v3.2.0` and IRAM 944 B, while the
+  images shrank by 9,687 B and 9,059 B.** None of it is this project's: the
+  rename and `std::isfinite` change no code, and the native image is the same
+  size as before them. It is ESPHome 2026.12.1 on IDF 6.1.1. Not itemised.
+- **The shell costs 71,488 B of RAM and 150,624 B of flash.** At `v3.2.0` it
+  cost 71,488 B and 151,252 B.
+- **`proto_dali_shell.c.obj` holds 69,593 B of static data,** as at `v3.2.0`.
+- **The browser page is 47,776 B,** 3 B more than the `v3.2.0` measurement,
+  which predated that prep's three-line edit to `dali_commands.md`.
+
+**`CHANGELOG.md` against the tree.**
+
+- **The four `DALI_SCHED_*` states and `std::isfinite` are in `HEAD` and
+  absent at `v3.2.0`.**
+- **`idf-build.yml` pins `v6.1.1`, `pyproject.toml` pins `esphome==2026.12.1`,
+  and `release-packaging.yml` has its `release` job.**
+- **Labels.** The IDF 6.1.1 entry said CI had not run the new pin. It now
+  says CI built the release commit, which is the condition this release is
+  tagged on.
+
+### Verified locally on 2026-12-17 (ESPHome 2026.12.1 and ESP-IDF 6.1.1, uncommitted on `dev` at `db71638`)
+
+Home Assistant's ESPHome Device Builder had updated to 2026.12.1, and
+`dali-1k.yaml` failed to compile there twice, at 00:47 and 00:52; the add-on
+log records only `exit code 1`. Other nodes built on the same add-on version.
+Nothing here touched a device or a bus.
+
+- **2026.12.1 builds ESP-IDF 6.1.1, up from 5.5.6 at 2026.11.0.** Its
+  `ESP_IDF_FRAMEWORK_VERSION_LOOKUP` recommends 6.1.1, with picolibc as the C
+  library.
+- **The failure reproduced locally.** With the pin moved to 2026.12.1,
+  `dali_test.yaml` failed in the same way. With ninja run on to the end, the
+  six `esphome/components/dali` C++ files and the generated `main.cpp` failed,
+  from two causes and nothing else:
+  - picolibc's `<sys/sched.h>` defines `SCHED_IDLE` as 5. ESPHome's
+    `helpers.h` includes `<iterator>`, which reaches it through libstdc++'s
+    `gthr-default.h`, IDF's `pthread.h` and picolibc's `<sys/types.h>`.
+    `DaliSchedState`'s `SCHED_IDLE = 0` then read `5 = 0`.
+  - `dali_light_profile.h:34` called `isfinite` unqualified, and picolibc's
+    `<cmath>` declares only `std::isfinite`.
+  - The C files compiled, but only because of what they include before
+    `dali_scheduler.h`. One that included `<pthread.h>` first would have
+    failed the same way.
+- **The fix:** the four states renamed `DALI_SCHED_*`, and `std::isfinite`
+  with `<cmath>`. `v3.2.0` has both faults.
+- **Builds after the fix:**
+  - `dali_test.yaml` compiles on 2026.12.1, with no warning in any of the
+    build logs. The build was incremental over a directory that a manual
+    `ninja -k 0` run had used. That run had configured the bootloader
+    sub-build with an `esp-14.2.0` compiler, which IDF 6.1.1 refuses. Deleting
+    `bootloader` and `bootloader-prefix` cleared it. RAM 146,167 B, flash
+    1,086,814 B.
+  - `dali_test.yaml` compiles on 2026.11.0, on IDF 5.5.6, from an empty build
+    directory, with no warning.
+  - The native firmware builds on IDF 6.1.1 after `idf.py fullclean`, with no
+    warning. The image is 312,480 B, as on 2026-12-14.
+  - All 35 host suites pass.
+- **ESP-IDF 6.1.1 on this workstation,** installed by EIM:
+  - EIM's prerequisite check failed with `[FAIL] pip:
+    C:\msys64\ucrt64\bin\python3.exe: No module named pip`. EIM takes the
+    first `python3` on `PATH`, and `C:\msys64\ucrt64\bin` is on the user
+    `PATH`. Started from a shell without it, EIM fell back to a CPython with
+    pip and installed, with the venv on its own Python 3.11.15.
+  - Its failed attempts had prepended `C:\Espressif\tools\python`, its
+    `Scripts`, and v6.0.1's `xtensa-esp-elf-gdb\16.3_20250913\...\bin` to the
+    user `PATH`. All three were removed.
+  - This EIM's generated `Microsoft.v6.1.1.PowerShell_profile.ps1` sets
+    `IDF_PATH`, `IDF_TOOLS_PATH` and `IDF_PYTHON_ENV_PATH`. The 2026-12-14
+    entry below found a profile that did not, on the other workstation; that
+    finding holds for the EIM build it was made with, not for every one.
+
+Not covered:
+
+- A device. Nothing was flashed.
+- CI on the new pin.
+
+### Verified locally on 2026-12-14 (native firmware on ESP-IDF 6.1.1, code at `76c51f6`)
+
+The operator replaced ESP-IDF 6.0.1 with 6.1.1, installed by EIM, and asked
+for the native build to work on it. `idf-build.yml` moved to `v6.1.1` with it.
+Nothing here touched a device or a bus.
+
+- **EIM's profile sets no `IDF_*` variables.**
+  `Microsoft.v6.1.1.PowerShell_profile.ps1` puts the tools and its venv on
+  `PATH`. It prints `IDF_PATH`, `IDF_TOOLS_PATH` and `IDF_PYTHON_ENV_PATH` at
+  the end, but never sets them.
+  - `idf.py` then defaults to `~\.espressif` and stops with
+    `...\python_env\idf6.1_py3.14_env\Scripts\python.exe doesn't exist`.
+  - The workstation's profile now sets all three, to the paths EIM records in
+    `C:\Espressif\tools\eim_idf.json`. A fresh shell that loads only the
+    profile builds.
+- **`build/` was still configured on 6.0.1,** at `C:\esp\v6.0.1\esp-idf`,
+  which had been removed. It took `idf.py fullclean` and a full build.
+- **The compiler did not change.** Both versions ship GCC
+  `esp-15.2.0_20251204`.
+- **Two builds, both clean.** One used the workstation's `sdkconfig`. The
+  other ran in a separate directory from `sdkconfig.defaults` alone, as CI
+  builds.
+  - All 30 `components/dali` sources and both `main/` files compiled, with no
+    warning from this project's code. Both images are 312,480 B.
+  - The workstation `sdkconfig` migrated two symbols:
+    `CONFIG_MBEDTLS_ATCA_HW_ECDSA_SIGN` and `..._VERIFY` became
+    `CONFIG_MBEDTLS_SECURE_ELEMENT_DRIVER_ENABLED`.
+  - All 10 symbols in `sdkconfig.defaults` reach the generated `sdkconfig`
+    with their values.
+  - The warnings left are IDF's own: five CMake component-validation warnings
+    between `wpa_supplicant` and `esp_wifi`, and Kconfig deprecation notes.
+- **The `espressif/idf:v6.1.1` image** that `esp-idf-ci-action` pulls exists
+  on Docker Hub, pushed 2026-11-13.
+
+Not covered:
+
+- CI, which has not run the new pin;
+- a bus: no 6.1.1 build has been flashed. See *The native firmware on
+  ESP-IDF 6.1.1* in `todo.md`.
+
+### Verified in CI on 2026-11-19 (the release job, from `68c1cd8`; `v3.2.0` released)
+
+The operator pushed `v3.2.0` and found no GitHub Release. None had ever been
+made by a workflow: `v2.0.0`, `v3.0.0` and `v3.1.0` were created by hand, each
+with its `CHANGELOG.md` section as the body. At the operator's request,
+`release-packaging.yml` gained a job that does the same once the tag has built.
+The tag's own copy of the workflow predates that job, so it was run by hand.
+
+- **Run 44518158036,** dispatched from `dev` at `68c1cd8` with `ref: v3.2.0`
+  and `release: true`. GitHub accepted the new input, although the default
+  branch's copy of the workflow does not declare it.
+- **The packaging job built `v3.2.0`** from an empty directory on the latest
+  ESPHome. The release job then published `v3.2.0` at 11:51:35Z, as Latest
+  and not a prerelease, under `github-actions[bot]`.
+- **The body is the tag's `## v3.2.0` section,** 194 lines, identical to the
+  section extracted locally.
+- **Before the push, a dry run with `gh` stubbed by local git** took four
+  cases:
+  - `v3.2.0` was released as Latest;
+  - `v3.1.0` would have been released with `--latest=false`;
+  - `v1.0.5-dev`, which has no `CHANGELOG.md`, was refused with a named error;
+  - `main` was refused as not a tag.
+
+  The extraction reproduces the published bodies of `v2.0.0`, `v3.0.0` and
+  `v3.1.0`, apart from trailing blank lines the hand-made bodies carry.
+
+Not covered:
+
+- a tag push, which runs the job from the tag's copy of the workflow; the
+  first is the next release;
+- on GitHub, the prerelease, not-Latest and already-exists branches.
+
 ### Verified locally on 2026-11-19 (`v3.2.0` release prep, code at `b8b5269`)
 
 The checks `todo.md` lists for a release. The code is `b8b5269`, the `dev`
@@ -3681,6 +3856,466 @@ cleared by the 2026-08-14 entry above):
 ---
 
 # Investigations
+
+## python-dali 1.0 and Tridonic's Home Assistant integration, read against the open items — 2026-12-02
+
+Read from source against `current_status.md` and `todo.md`. Nothing in the
+code changed, and nothing touched a bus. What changed in the other documents
+is listed at the end.
+
+Three sources, all on the controller side:
+
+- **`tridonic-com/ha-dali`** 0.4.0b2, at `e741911` (2026-11-30), Apache-2.0.
+  It is a pre-release copy of Tridonic's DALI integration, which is headed for
+  Home Assistant core. It drives Lunatone's DALI-2 USB (`17B5:0201`) or the
+  DALI-USB HID interface (`17B5:0020`). It queries known gear every 30 s and
+  walks all 64 gear addresses every 5 minutes.
+- **python-dali** 1.0a3 (PyPI, 2026-11-27), `sde1000/python-dali`,
+  LGPL-3.0-or-later: commands, events, memory-bank maps and the addressing
+  walks. Earlier entries cite an older python-dali; 1.0 is a rewrite.
+- **dali-drivers** 1.0a5 (PyPI, 2026-11-27), `sde1000/dali-drivers`,
+  LGPL-3.0-or-later: the interface drivers, split out of python-dali for 1.0,
+  among them one for Lunatone's serial protocol, LUBA.
+
+The two libraries are LGPL, so they are a source of values and expected results
+here, never of code. Like `esp_dali` and Beckhoff, they show what a controller
+sends, not how a device decodes it, and their test fakes model none of the edge
+behaviour below. Where a value rests on python-dali alone, the text says so.
+
+### Values it confirms
+
+python-dali agrees with this project on every value compared:
+
+- every Part 102 opcode, the specials included;
+- the 23 DT6 and 28 DT8 opcodes, and DT8 colour-value selectors 0–14;
+- the Part 301, 303 and 304 instance opcodes, and the nine Part 301 event
+  codes;
+- the five event-source layouts, bit for bit;
+- the Bank 0 offsets `0x02`–`0x14`.
+
+It is a second source for Part 103 values that had only one, or had a disputed
+one:
+
+- ADD TO and REMOVE FROM DEVICE GROUPS, `0x19`–`0x1C`: send-twice, with the
+  mask in DTR1 and DTR2. TI was the only source. python-dali does not say which
+  DTR holds the low byte.
+- QUERY MISSING SHORT ADDRESS `0x33`, QUERY QUIESCENT MODE `0x40`, QUERY DEVICE
+  GROUPS `0x41`–`0x44`, and QUERY DEVICE STATUS `0x30` with TI's seven bits.
+- The device-group address byte, `10GGGGG1`.
+- The three specials with their own first byte: `0xC5` DIRECT WRITE MEMORY,
+  `0xC7` DTR1:DTR0 and `0xC9` DTR2:DTR1.
+- Device INITIALISE: `0x7F` selects unaddressed devices and `0xFF` all.
+  *Stack review follow-up* → *Part 103 addressing encodings: what the sources
+  say* found python-dali documenting no values. 1.0a3 does, and agrees with
+  Beckhoff, TI and the 2k walk of 2026-09-29.
+
+It also defines 22 device-level commands and one special, SEND TESTFRAME, that
+`dali_protocol.md` had no row for. They are listed there now, as not
+implemented, on python-dali alone.
+
+### The Part 303 event information
+
+Supersedes *The Steinel's events lost their device address* → *The Part 303
+event information*, which called the bit assignment recalled, and the last
+paragraph of *A device-side source sides with Beckhoff on both Part 103
+encodings* → *Opcodes: a second independent source*.
+
+python-dali decodes it so:
+
+| Bit | Set | Clear |
+|---:|---|---|
+| 0 | movement | no movement |
+| 1 | occupied | vacant |
+| 2 | repeat, from the report timer | not a repeat |
+| 3 | movement sensor | presence sensor |
+
+Bits 4–9 must be clear. Its Part 303 event-filter bits are occupied `0x01`,
+vacant `0x02`, repeat `0x04`, movement `0x08` and no movement `0x10`.
+
+So the Steinel's 30 s frame, `0x00840C`, reads "vacant, no movement, repeat",
+from an instance that calls itself a movement sensor. Its filter reads `0x07`:
+occupied, vacant and repeat events on, movement events off. The assignment now
+rests on python-dali and on the bus, where the period matches the report timer
+of 30. The standard's table is still unread.
+
+### The feature-instance selector
+
+`dali_protocol.md` gave the feature forms of the instance byte as `001xxxxx`,
+`101xxxxx` and `111xxxxx`, as recalled. python-dali encodes
+feature-on-instance-type as `011TTTTT`, from `0x60`. The recalled form cannot
+be right anyway: `111xxxxx` holds `0xFC`–`0xFF`, which are the feature-device,
+feature-broadcast, device and broadcast bytes. The table now gives `011xxxxx`,
+on python-dali alone. No code changes, since `dali_build_instance_command()`
+refuses every feature form.
+
+### Transmit priority, as one library reads it
+
+dali-drivers sends the first forward frame of a transaction at a priority the
+caller picks from 2–5, 5 by default. Each later frame goes at priority 1,
+"forming an IEC 62386-101 §9.3 transaction". ENABLE DEVICE TYPE takes the
+caller's priority, and the command after it priority 1. For choosing the
+priority it points to IEC 62386-103 §9.14. The integration never passes one,
+so every transaction it starts goes at 5. The HID interface ignores the value
+and transmits at a fixed priority.
+
+That is a library author's reading, not the text, but it accounts for what 2k
+showed on 2026-11-12. This stack sends 9.6 ms after a reply to its own query,
+and at priority 1's 13.5 ms after anything else. So 150 independent queries in
+a row acted as one long transaction, and held off the Steinel, at event
+priority 4, for up to 0.82 s. Read as dali-drivers reads it, only the frames
+inside one `DaliSequence` would keep the short gap. Each new sequence would
+wait its own priority's settle, which lets a priority-4 event in between.
+
+### Bank 0 on 2009-edition gear
+
+python-dali keeps a second Bank 0 layout, for gear that answers QUERY VERSION
+NUMBER with 1, which is gear built to IEC 62386-102:2009. Its bank ends at
+`0x0E`, its identification number is the four bytes `0x0B`–`0x0E`, and what
+follows is the manufacturer's. `dali_memory_read_bank0_identity()` always reads
+`0x03`–`0x14`, and its byte-by-byte fallback gives up at the first byte that
+does not answer. Such gear, if silent past `0x0E`, would get no identity at
+all, though its GTIN and a four-byte number are readable, and `backup save`
+could not anchor it.
+
+Neither site is known to carry such gear. 2k's five read version 2.0, and 1k's
+sixteen all went into the backup of 2026-09-29. No bus has shown the failure;
+it is in `todo.md` as a gap.
+
+### Settle times set differently
+
+Neither side cites the text.
+
+| Wait | python-dali | This stack |
+|---|---|---|
+| After Part 102 RANDOMISE | 100 ms | 100 ms |
+| After Part 103 RANDOMISE | 200 ms | 100 ms |
+| After broadcast START QUIESCENT MODE | 200 ms | 39 ms, two 24-bit frames |
+
+The `commission devices` walks on 2k found their devices at 100 ms. The longer
+wait is a lead only if a walk misses one.
+
+### What the integration assumes that 2k disproved
+
+- **Shared addresses.** It probes each gear address twice with QUERY CONTROL
+  GEAR PRESENT, and calls the address shared when both answers are framing
+  errors. Its stated premise is that two gear answering YES always garble.
+  *Two units that answer alike share an address invisibly* found otherwise:
+  units of one product answer in step, and the bus carries one clean YES. The
+  shared a3 of 2026-09-30 would have passed its check.
+- **Equal random addresses.** Its walk calls a random address shared only when
+  COMPARE at that one address answers with a framing error. The same in-step
+  answer defeats that.
+- **Brackets.** Its gear walk sends neither START QUIESCENT MODE nor the Part
+  103 TERMINATE, and it re-addresses without reading DTR0 back.
+
+### What it does that the Home Assistant items ask about
+
+- **Addressing faults.** It raises Home Assistant repairs:
+  - for unaddressed gear and for unaddressed control devices, each from a
+    broadcast QUERY MISSING SHORT ADDRESS in its own space;
+  - for a shared gear address;
+  - for an unpowered or overloaded bus, from the interface's reject code.
+
+  The addressing repairs carry a fix. For a shared address, the fix clears it,
+  re-commissions its units into free addresses, and moves the unit recorded
+  there, by identification number, back onto it. An ESPHome node cannot raise
+  a repair itself.
+- **Brightness.** It is linear in light output: the inverse of the logarithmic
+  dimming curve, or of the linear one where DT6 reports it. This stack made the
+  same choice. It differs in two ways:
+  - MIN LEVEL only limits what it sends. Nothing is rescaled across MIN–MAX.
+  - It sends the lowest level whose read-back brightness is nearest the
+    request. A level it sets reads back as the brightness that produced it, so
+    the slider does not jump.
+- **Stale input sensors.** Not addressed. Occupancy is event-driven, and shows
+  the last event's occupied bit for as long as the interface answers. The Part
+  303 repeat event is a liveness signal that neither stack uses yet.
+- **Configuration entities.** Fade time, fade rate, extended fade time, MIN,
+  MAX, power-on and system-failure levels are number and select entities. Each
+  is read back after its write, because the gear clamps what it stores.
+- **Diagnostics.** It reads:
+  - Bank 1, the Part 251 luminaire data;
+  - Bank 202, Part 252 energy;
+  - Banks 205–207, the Part 253 diagnostics and rated life;
+  - Bank 208 on DT1 gear;
+  - Tridonic's Bank 4 Lifetime Indicator, on Tridonic gear only.
+
+  The changing banks are read every 15 minutes, apart from the light poll, and
+  the static ones are cached across restarts. A latched bank is latched for the
+  read: `0xAA` is written to location `0x02` before it, and `0xFF` after.
+- **DT8.** The light takes its Kelvin range from QUERY COLOUR VALUE selectors
+  128–131: the configured Tc limits, or the physical ones where those are
+  unset. python-dali also names selector 15, RGBWAF control; 64–82, the
+  primaries; 192–208, the temporary values; and 224–240, the report values.
+  `dt8 colour` names only 0–14.
+- **Part 306.** It handles the general sensor, instance type 6, through DTR0
+  and QUERY MEASUREMENT VARIABLE (`0x5F`), with python-dali's unit and quantity
+  tables. This stack has Parts 301, 303 and 304.
+- **Sensor metadata.** Each sensor's resolution and scaling are read until two
+  consecutive answers agree. A single corrupt reply, cached once, had skewed a
+  temperature by about 290 °C.
+
+### The Lunatone USB as a scripted second master
+
+dali-drivers drives Lunatone's DALI-2 USB over LUBA, and lists articles
+24166096 and 24138246 as tested. Lunatone's protocol document,
+https://www.lunatone.com/wp-content/uploads/2021/04/LUBA_Protocol_EN.pdf, was
+not read for this entry. From the driver:
+
+- Each frame goes out at a priority 1–5 that the caller sets. When a frame is
+  flagged send-twice, LUBA sends the pair itself.
+- Each frame the interface sees on the bus comes back as an event with a
+  16-bit time tick. Event information 63 marks a framing error, and 62 a lone
+  start and stop bit.
+- A refused frame carries a reason: bus voltage (1), initialise mode (2),
+  quiescent mode (3), buffer full (4), and others. A walk's broadcast START
+  QUIESCENT MODE may therefore silence the interface too.
+
+Every frame waits a DALI-2 settle, so driven this way it cannot split a
+send-twice pair whose halves are 11.3–12.2 ms apart. It can put a frame into
+our reply window, 13.5 ms or more after a query nothing answers. The DALI-USB
+HID interface also reports the traffic it sees, but transmits at a fixed
+priority. Which of the two the maintainer's unit is has not been recorded.
+
+### Changed alongside
+
+- `dali_protocol.md`:
+  - the feature-form row;
+  - the 2009 Bank 0 layout;
+  - the Part 303 event information and filter bits;
+  - rows, marked not implemented, for the 22 device-level commands, SEND
+    TESTFRAME, and the `0xC5`/`0xC7`/`0xC9` specials;
+  - python-dali beside TI as a source for the Part 103 device commands;
+  - the priority reading and the Part 103 RANDOMISE settle, under Bus Timing;
+  - the three sources.
+- `todo.md`:
+  - the priority item and the device-group item;
+  - both items that want an external master;
+  - the brightness and stale-sensor decisions;
+  - *DT8 in Home Assistant* and *More device types*;
+  - two new items, *Bank 0 identity on 2009-edition gear* and *DiiA memory
+    banks*.
+- `current_status.md`: the 2009 Bank 0 limitation.
+
+## The Steinel's identity and settings, before a Bluetooth firmware attempt — 2026-11-17
+
+This is a read-only snapshot of d0, taken after the power cycle below and
+before the operator tried to reach the unit over Bluetooth. A firmware update
+may return settings to factory, so this is the record to restore from.
+
+**Identity,** read with `devinfo 0`:
+
+| Field | Value |
+|---|---|
+| GTIN | `03 A5 25 F1 65 58`, which is 4007841064280: HF 360 II DALI-2 IPD UP |
+| Firmware | 1.2 |
+| Hardware | 1.0 |
+| Identification | `05 25 9F 98 06 8F E1 90` |
+
+**Settings:**
+
+| Setting | Value |
+|---|---|
+| Short address | d0 |
+| Instances 0–3 | Scheme device-instance, priority 4. Groups as in `instances 0` above |
+| Instance 1, occupancy | Report timer 30, hold timer 3, deadtime 10, event-filter0 `0x07` |
+| Instance 0, light | Report timer 3, hysteresis 5, deadtime 20, hysteresis-min 20 |
+| Bank 2 | `0x00`=`0D`, lock `FF`, type `6B` (107). Offsets `0x04`–`0x05` read `FF FF` and `0x06`–`0x0D` read `64`, all factory default |
+| Bank 3, offset `0x03` | `01`: Bluetooth is active only while the short address is MASK |
+
+**Bluetooth is off while the unit holds d0.**
+
+- Steinel's DALI-2 Interface Description V1.5, section 7.1, defines the
+  Bank 3 setting. `0x00` keeps Bluetooth always off. `0x01`, the factory
+  value, keeps it on only while unaddressed. `0x02` keeps it always on.
+- The setting exists on type 100 and above, and this unit is type 107.
+- `steinel_bank2_reference.md` says the apps "will not discover the 064280".
+  At `0x01` on an addressed unit, they could not have found it.
+- Unverified: whether setting `0x02` makes the unit visible, and whether it
+  takes effect without a power cycle.
+
+**Shell limit.** `devmem read` caps a read at 5 bytes, where
+`dali_commands.md` says 16. A read across an offset that answers NO, such as
+`0x01`, stops at that offset with a timeout.
+
+## A bus power cycle clears the Steinel hang — 2026-11-17
+
+This follows *The Steinel's measurements freeze while its DALI side stays
+healthy*, below, and answers its first open item. The 2k DEBUG log ran across
+the whole cut.
+
+**Before the cut: the lamps' failure level went to MASK.** a0–a4 all read
+SYSTEM FAILURE LEVEL 254 and POWER ON LEVEL 254. At 254 the corridor would
+have gone to full for the length of the cut, with people asleep on the floor.
+The operator agreed to the change.
+
+- The write was `config-dtr0 g0 set-failure-dtr0 255`, then `config g0
+  save-persistent`.
+- Each lamp then read failure level 255 and `actual` 0. Nothing visible
+  changed.
+- **The bus is left in that state.** a0–a4 hold failure level 255, and their
+  power-on level is still 254.
+
+**The cut.** The operator cut DALI power only, at about 00:41, for about 10 s.
+
+| Time | Log |
+|---|---|
+| 00:40:59.119 | Last hung heartbeat, `inst=0 evt=1023`. Heartbeats so far fell at x.11–x.12 s |
+| 00:41:03.141 | `DALI bus stuck`, then `phy_tx failed: 2`. `Bus Status` read `Bus stuck (1 total)` |
+| 00:41:10.592 | First frame after the bus returned: `inst=0 evt=1023` |
+| 00:41:10.670 | `inst=1 evt=12`, then `DALI bus recovered after 1 fault(s)`. `Bus Status` read `OK (1 past fault)` |
+| 00:41:13.6, 16.6, 19.6, 22.6 | `inst=0 evt=1023`, on a new phase. The lux poll at 00:41:18 read 655 |
+| 00:41:24.147 | `inst=0 evt=2`, the first normal payload |
+| 00:41:26.155 onward | `evt=1` and `evt=3` every 3 s, at x.15–x.18 s. The lux poll at 00:41:48 read 2 lx |
+| 00:41:31.626 | `inst=1 evt=11`, then `Present + Moving`. The corridor automation sent level 85 to group 0 |
+| 00:41:43 | Temperature 20.9 °C and humidity 36 %, the first changes since about 20:10 |
+| 00:42:09.610 | `inst=1 evt=8`, then `Unoccupied` |
+
+- Temperature and humidity polls run every 60 s, so none landed in the first
+  seconds after power-up.
+- No all-ones reading of either was seen this time, unlike 2026-09-13.
+
+**After the cut, read-only:**
+
+- `instances 0` was identical to before the cut.
+- `occ-report-timer` read 30 and `occ-hold-timer` read 3.
+- All four input values were live.
+- QUERY DEVICE STATUS read `0x20`. It already read that before the cut, so it
+  says nothing here.
+- a0–a4 answered with failure level 255 and `actual` 85.
+- Against the snapshot taken just before the cut, the counters moved as
+  follows:
+  - bus-idle fails 0 → 1
+  - RX glitch drops 41 → 327
+  - malformed frames 4 → 5
+  - undecodable 3 → 4
+  - reply timeouts 1572 → 1584
+  - TX retries 787 → 793
+
+**Reading:**
+
+- **A 10 s cut of bus power clears the hang.** The Steinel came back on d0
+  with its settings intact.
+- **Light reads full scale before the first measurement too.** For 14 s after
+  the bus returned, the light channel reported full scale, then real values.
+  The heartbeat changed phase when the bus returned, which suggests the DALI
+  side restarted. So full scale is also what the channel reports before its
+  first measurement after power-up. The hung state therefore looks like a
+  light channel that never got a measurement. That is inference.
+- **The ESP32 handled the bus-only power cycle without help.** This is the
+  first one observed on 2k. `bus_fault` reported the outage as a stuck bus, at
+  the first transmit that found the bus low, about 3 s into the cut. It
+  recovered on the first frame after the bus returned.
+
+**Still open:** whether to keep failure level 255 or restore 254, plus the
+second and third open items of the entry below.
+
+## The Steinel's measurements freeze while its DALI side stays healthy — found 2026-11-16
+
+Supersedes nothing. On 2026-11-16 the operator walked through the 2k corridor
+for several minutes and the lights did not respond. The unit was examined the
+same night, read-only, before its power reset: 2026-11-17 00:20–00:28. The
+sources were Home Assistant history and statistics, the 2k DEBUG log, and
+queries over the TCP shell. 2k ran `5b88772`, built 2026-11-12 20:53. Nothing
+addressed gear, and nothing quiesced.
+
+**Timeline from Home Assistant, 2026-11-16, local time:**
+
+| Time | Last change |
+|---|---|
+| 19:30:37 | Occupancy `Present + Moving`, the last detection |
+| 19:31:10 | Occupancy `Unoccupied`, the normal hold expiry; none since |
+| 20:01:41 | Humidity, to 37.0 %; none since |
+| 20:10:41 | Temperature, to 20.4 °C; none since |
+| 20:14:45 | Lux, 1.28 → 655.35, which is raw `0xFFFF`; none since |
+
+- Over the previous seven days, temperature changed 1699 times and humidity
+  2054 times. Four hours with no change is not an ordinary night.
+- The lux poll 30 s before 20:14:45 was normal.
+- Home Assistant sent nothing to the 2k bus between 19:36:10, when group 0
+  went off, and 20:20.
+
+**What the bus shows:**
+
+- **Polls are answered.** Lux reads `0xFF 0xFF`. Temperature and humidity
+  publish 20.4 °C and 37 % every 60 s.
+- **Events run on their healthy timers.**
+  - Instance 0 sent 76 events in 227 s, one every 3.0 s.
+  - Instance 1 sent 7 events in 227 s, one every 30 s, each `0x00840C`
+    (`evt=12`).
+  - Both cadences, and the instance 1 frame, match the idle capture of
+    2026-09-04.
+  - The instance 0 payload does not. Its `event_information` is `0x3FF`. The
+    2026-09-04 capture and the 2026-10-01 log both show `0x001`.
+- **`instances 0` matches the record.** Types, resolutions, schemes,
+  priorities and groups are as recorded. Instance status reads `0x02`, `0x02`,
+  `0x00`, `0x00`, the same as the baseline. QUERY INSTANCE ERROR gets no reply
+  from any instance.
+- **Device-level queries,** sent as `raw 01FExx len=24 wait`:
+
+  | Opcode | Query | Reply |
+  |---|---|---|
+  | `0x30` | DEVICE STATUS | `0x20`: power cycle seen, and nothing else |
+  | `0x31` | APPLICATION CONTROLLER ERROR | none |
+  | `0x32` | INPUT DEVICE ERROR | none |
+  | `0x3E` | OPERATING MODE | `0x00` |
+  | `0x40` | QUIESCENT MODE | none |
+  | `0x45` | POWER CYCLE NOTIFICATION | none |
+  | `0x48` | RESET STATE | none |
+
+  - `dali_protocol.md` sources `0x30` and `0x40`. The other opcodes are Part
+    103 as recalled, and their replies agree with the status byte's bits.
+  - This was the first QUERY DEVICE STATUS sent to the Steinel. Nothing here
+    clears power-cycle-seen, so `0x20` has no baseline.
+- **`stats` is clean.** Malformed frames 4, bus-idle fails 0, RX overflow 0,
+  queue drops 0. Reply timeouts did not move over a passive 20 s window.
+
+**Reading.** The Steinel's DALI side is healthy. It answers, keeps its report
+timers, is not quiescent, and reports no error at device or instance level.
+Its measurements have stopped:
+
+- The light channel reads full scale.
+- Temperature and humidity return the last values they had.
+- Occupancy reads 0, and its heartbeat is the healthy idle one. The bus
+  therefore cannot show that motion detection has stopped; only the walk did.
+
+That an acquisition path stalled behind a live DALI interface is inference.
+Nothing points at the ESP32:
+
+- The bus counters are clean.
+- The Steinel is not quiescent.
+- The 2026-09-13 episode below predates the 2026-11-12 build.
+
+**Earlier episodes.** Neither is recorded elsewhere in this log. Both come from
+Home Assistant's long-term statistics, as hourly max and min.
+
+- **2026-09-13, about seven hours, with the same signature as 2026-11-16.**
+  - Lux reached 655.35 in the 05:00 hour and held it through the 11:00 hour,
+    max equal to min.
+  - Over the same hours, temperature held at 20.7 and humidity at 55.5.
+  - Recovery came in the 12:00 hour. Lux recovered, while temperature touched
+    6548.5 (`0xFFFF`) and humidity 127.5 (`0xFF`). That is what a power-up
+    looks like before the first measurement, which fits a power reset.
+- **2026-10-03.** Lux reached 655.35 within the 15:00 hour only, while
+  temperature and humidity kept changing. It was either a single full-scale
+  reading or a short episode that cleared itself. Hourly statistics cannot
+  tell which.
+
+Across the 94 days of statistics, lux reached 655.35 on those three days and
+on no others. No other day's maximum exceeded 84.
+
+**Open:**
+
+- **The power reset.** Does lux, temperature and humidity come back through
+  all-ones, as on 2026-09-13?
+- **Does the Steinel restart itself?** Clear power-cycle-seen after the reset
+  with Part 103 RESET POWER CYCLE SEEN, a device-level send-twice command that
+  is not implemented here. Confirm its opcode first, because IDENTIFY DEVICE
+  sits beside it. If bit 5 is set at the next episode, the unit rebooted on its
+  own.
+- **Detection.** Nothing flags this state. *An input sensor holds its last
+  value* covers a device that stops answering, and this one answers. Lux at
+  655.35 is present in all three episodes and absent from every other day.
 
 ## A refresh can send a bus reading back as a command — found 2026-11-12
 

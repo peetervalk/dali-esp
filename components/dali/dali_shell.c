@@ -1242,13 +1242,13 @@ static const char *shell_capture_kind_name(DiagCaptureKind kind)
 static const char *shell_sched_state_name(DaliSchedState state)
 {
     switch (state) {
-        case SCHED_IDLE:
+        case DALI_SCHED_IDLE:
             return "idle";
-        case SCHED_TX:
+        case DALI_SCHED_TX:
             return "tx";
-        case SCHED_WAIT_SETTLE:
+        case DALI_SCHED_WAIT_SETTLE:
             return "wait-settle";
-        case SCHED_WAIT_REPLY:
+        case DALI_SCHED_WAIT_REPLY:
             return "wait-reply";
         default:
             return "unknown";

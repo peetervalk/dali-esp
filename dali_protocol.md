@@ -241,6 +241,13 @@ sequence. The layout has been read on real gear many times. `meminfo`, every
 `backup save` and every `restore` confirmation read the identification number
 at `0x0B`, and restores have matched units by it.
 
+That is the IEC 62386-102:2014 layout. Gear built to the 2009 edition answers
+QUERY VERSION NUMBER with 1, and its Bank 0 ends at `0x0E`. Its identification
+number is the four bytes `0x0B`–`0x0E`, and what follows is the
+manufacturer's. The identity read does not allow for it, so such gear may get
+no identity at all. The layout is python-dali's; no bus here has shown such
+gear. See *Bank 0 identity on 2009-edition gear* in `todo.md`.
+
 ## Special Commands
 
 Special commands are not addressed in the normal way; every device on the bus
@@ -295,13 +302,17 @@ instances act on it:
 | `110TTTTT` | every instance of type T | yes, `t<T>` in `iquery`/`iconfig` |
 | `0xFF` | every instance | yes, `all` |
 | `0xFE` | the device itself (device-level commands) | yes, by the device builders |
-| `001xxxxx`, `101xxxxx`, `111xxxxx`, `0xFC`, `0xFD` | feature forms | no |
+| `001xxxxx`, `101xxxxx`, `011xxxxx`, `0xFC`, `0xFD` | feature forms: on an instance number, group or type, on the device, and broadcast | no |
 
-Two sources, neither the standard text: TI's Part 103 decoder
+Neither source is the standard text. TI's Part 103 decoder
 (`DALI_ControlDevice_InstCheck` in the MSPM0 SDK) decodes the number, group,
-type and broadcast forms exactly so, and the table agrees with the standard as
-recalled. TI's number branch is buggy (its mask is always 0); the group and type
-branches are what this table relies on. Not yet exercised on a bus.
+type and broadcast forms exactly so, and python-dali 1.0 encodes them so. TI's
+number branch is buggy (its mask is always 0); the group and type branches are
+what this table relies on. Not yet exercised on a bus.
+
+The feature forms rest on python-dali alone. This table gave feature-on-type as
+`111xxxxx` until 2026-12-02, from memory. That cannot be right, because
+`0xFC`–`0xFF` sit inside it.
 
 A query through a group, type or broadcast selector draws one reply per
 selected instance, and those collide. `dali_build_instance_command()` accepts
@@ -367,27 +378,54 @@ single-send.
 
 | Opcode | Command | Sends |
 |---:|---|---|
+| `0x00` | IDENTIFY DEVICE — not implemented | twice |
+| `0x01` | RESET POWER CYCLE SEEN — not implemented | twice |
 | `0x10` | RESET — not implemented | twice |
+| `0x11` | RESET MEMORY BANK, bank in DTR0 — not implemented | twice |
 | `0x14` | SET SHORT ADDRESS DTR0 — DTR0 holds the raw address, `0xFF` for none; see Part 103 special commands | twice |
 | `0x15` | ENABLE WRITE MEMORY | twice |
+| `0x16`/`0x17` | ENABLE / DISABLE APPLICATION CONTROLLER — not implemented | twice |
+| `0x18` | SET OPERATING MODE, mode in DTR0 — not implemented | twice |
 | `0x19`/`0x1A` | ADD TO DEVICE GROUPS 0-15 / 16-31, mask in DTR2:DTR1 — not implemented | twice |
 | `0x1B`/`0x1C` | REMOVE FROM DEVICE GROUPS 0-15 / 16-31, mask in DTR2:DTR1 — not implemented | twice |
 | `0x1D` | START QUIESCENT MODE | twice |
 | `0x1E` | STOP QUIESCENT MODE | twice |
+| `0x1F`/`0x20` | ENABLE / DISABLE POWER CYCLE NOTIFICATION — not implemented | twice |
+| `0x21` | SAVE PERSISTENT VARIABLES — not implemented | twice |
 | `0x30` | QUERY DEVICE STATUS — not implemented | reply |
+| `0x31` | QUERY APPLICATION CONTROLLER ERROR — not implemented | reply |
+| `0x32` | QUERY INPUT DEVICE ERROR — not implemented | reply |
 | `0x33` | QUERY MISSING SHORT ADDRESS — not implemented | reply |
+| `0x34` | QUERY VERSION NUMBER — not implemented | reply |
 | `0x35` | QUERY NUMBER OF INSTANCES | reply |
 | `0x36`/`0x37`/`0x38` | QUERY CONTENT DTR0/DTR1/DTR2 | reply |
+| `0x39`/`0x3A`/`0x3B` | QUERY RANDOM ADDRESS H/M/L — not implemented | reply |
 | `0x3C` | READ MEMORY LOCATION — bank in DTR1, offset in DTR0 | reply |
+| `0x3D` | QUERY APPLICATION CONTROL ENABLED — not implemented | reply |
+| `0x3E` | QUERY OPERATING MODE — not implemented | reply |
+| `0x3F` | QUERY MANUFACTURER SPECIFIC MODE — not implemented | reply |
 | `0x40` | QUERY QUIESCENT MODE — not implemented | reply |
 | `0x41`–`0x44` | QUERY DEVICE GROUPS 0-7 / 8-15 / 16-23 / 24-31 — not implemented | reply |
+| `0x45` | QUERY POWER CYCLE NOTIFICATION — not implemented | reply |
+| `0x46` | QUERY DEVICE CAPABILITIES — not implemented | reply |
+| `0x47` | QUERY EXTENDED VERSION NUMBER, reads DTR0 — not implemented | reply |
+| `0x48` | QUERY RESET STATE — not implemented | reply |
 
-The device-group, missing-address and quiescent-mode rows come from TI's MSPM0
-device firmware, with `esp_dali` agreeing on `0x33` and `0x41`–`0x44`; see
-`project_log.md`, 2026-09-29. In the group commands DTR1 is the low byte of the
-mask. The same source gives the QUERY DEVICE STATUS bits: 0 input-device error,
-1 quiescent mode, 2 missing short address, 3 application active, 4
-application-controller error, 5 power cycle seen, 6 reset state.
+Sources, none of them the standard text:
+
+- **The device-group, missing-address, quiescent-mode and device-status
+  rows** come from TI's MSPM0 device firmware and python-dali 1.0. `esp_dali`
+  also agrees on `0x30`, `0x33` and `0x41`–`0x44`. See `project_log.md`,
+  2026-09-29 and 2026-12-02.
+- **In the group commands, DTR1 is the low byte of the mask.** TI says so;
+  python-dali names both DTRs without saying which is low.
+- **The QUERY DEVICE STATUS bits** are the same in TI and python-dali: 0
+  input-device error, 1 quiescent mode, 2 missing short address, 3 application
+  active, 4 application-controller error, 5 power cycle seen, 6 reset state.
+- **The other not-implemented rows** rest on python-dali alone. TI also routes
+  `0x3F` to QUERY MANUFACTURER SPECIFIC MODE.
+- **QUERY DEVICE CAPABILITIES' bits,** in python-dali: 0 application controller
+  present, 1 more than zero instances, 2 application controller always active.
 
 Quiescent mode suppresses a control device's own bus activity — event frames
 above all — until `STOP QUIESCENT MODE` releases it. It matters beyond
@@ -435,8 +473,18 @@ data = (0xC1 << 16) | (special_opcode << 8) | parameter
 | `0x20` | WRITE MEMORY LOCATION | |
 | `0x21` | WRITE MEMORY LOCATION - NO REPLY | |
 | `0x30`/`0x31`/`0x32` | DTR0/DTR1/DTR2 DATA | |
+| `0x33` | SEND TESTFRAME — not implemented | The frame comes from DTR0–DTR2. python-dali alone, which does not document the parameter |
 
-Every row is implemented. The addressing specials, `0x00`–`0x0A`, are built by
+Three more specials take a first byte of their own, with two data bytes after
+it. None is implemented. TI's device firmware and python-dali both give them:
+
+| First byte | Name |
+|---:|---|
+| `0xC5` | DIRECT WRITE MEMORY |
+| `0xC7` | DTR1:DTR0 |
+| `0xC9` | DTR2:DTR1 |
+
+Every other row is implemented. The addressing specials, `0x00`–`0x0A`, are built by
 `dali_build_device_special()` with `DALI_CMD_FRAME_24BIT_SPECIAL` as the frame
 kind, and `dali_device_commissioning` runs them as `commission devices`; the
 DTR loads and memory writes have their own builders,
@@ -473,13 +521,13 @@ thing:
   Part 102 uses `0x00` for all gear and `0xFF` for unaddressed gear, so no value
   carries over. This stack sent `0x00`, from `esp_dali`, until 2026-09-29, when
   it found neither of two unaddressed devices on 2k. Beckhoff's
-  `FB_DALI103Initialise` and TI's device firmware both give `0x7F`, and on 2k
-  `0x7F` found both. Hardware-verified.
+  `FB_DALI103Initialise`, TI's device firmware and python-dali 1.0 all give
+  `0x7F` and `0xFF`, and on 2k `0x7F` found both. Hardware-verified.
 
 Opcode values were transcribed from Espressif's `esp_dali`. TI's MSPM0 SDK
 routes every one of them to the same command in its Part 103 device firmware
-(`project_log.md`, 2026-09-29), so there are two independent sources. Neither
-is the standard text.
+(`project_log.md`, 2026-09-29), and python-dali 1.0 defines each one the same
+way (2026-12-02). None of the three is the standard text.
 
 ### Part 301 push button — instance type 1
 
@@ -525,6 +573,33 @@ can be capability-dependent.
 
 Occupancy output is bit-replicated: `0` unoccupied, `85` movement, `170` present,
 `255` present and moving.
+
+Event information. Bits 4–9 are clear.
+
+| Bit | Set | Clear |
+|---:|---|---|
+| 0 | movement | no movement |
+| 1 | occupied | vacant |
+| 2 | repeat, from the report timer | not a repeat |
+| 3 | movement sensor | presence sensor |
+
+Event filter, the bits SET EVENT FILTER takes in DTR0:
+
+| Bit | Enables |
+|---:|---|
+| `0x01` | occupied |
+| `0x02` | vacant |
+| `0x04` | repeat |
+| `0x08` | movement |
+| `0x10` | no movement |
+
+Both tables are python-dali 1.0's. The bus agrees as far as it goes:
+
+- The Steinel's report-timer frame, every 30 s, carries `0x00C`: vacant, no
+  movement, repeat, from a movement sensor.
+- Its filter reads `0x07`, which turns movement events off.
+
+The standard's tables have not been read. See `project_log.md`, 2026-12-02.
 
 ### Part 304 light sensor — instance type 4
 
@@ -772,6 +847,20 @@ no collision detection; see *Priority, collisions and the send-twice pair* in
 `todo.md`. Nothing here checks the standard's text; the figures are TI's and
 AN1220's.
 
+dali-drivers, python-dali's interface layer, gives one reading of which
+priority a controller's frames take:
+
+- The first frame of a transaction goes at a priority from 2 to 5, 5 by
+  default.
+- Every later frame of it goes at priority 1, "forming an IEC 62386-101 §9.3
+  transaction".
+- IEC 62386-103 §9.14 is named for choosing the priority.
+
+On that reading, the short gap belongs inside one `DaliSequence` only. Each new
+sequence would wait its own priority's settle, and a priority-4 event could go
+out between two of them. It is a library's reading, not the text; see
+`project_log.md`, 2026-12-02.
+
 The open edge has been two values since 2026-08-25, and which one applies is
 decided by whether the observation decoded. `DALI_REPLY_WINDOW_OPEN_US`
 (5,500 us) is the standard's minimum settling time and guards *undecodable*
@@ -789,7 +878,9 @@ settle is a commissioning-sequence delay in
 `dali_commissioning`, raised from 15 ms on 2026-08-24 to match the figure
 Espressif's `esp_dali` attributes to IEC 62386-102 §11.3. It is unconfirmed
 against the standard text, but every commissioning walk on 2k and 1k since
-2026-09-03 has used it.
+2026-09-03 has used it. `commission devices` uses the same 100 ms. python-dali
+waits 100 ms after the Part 102 RANDOMISE and 200 ms after the Part 103 one,
+and cites nothing for either.
 
 ## Sources
 
@@ -823,3 +914,12 @@ against the standard text, but every commissioning walk on 2k and 1k since
   https://www.lunatone.com/wp-content/uploads/2022/11/Lunatone_DALI-2_Sensor_Instances_EN_M0026.pdf
 - Steinel DALI-2 interface description —
   https://www.steinel.de/out/media/interfacedoc/94546_DALI-2%20Interface%20Description_V1.5.pdf
+- python-dali 1.0a3 (LGPL-3.0-or-later): a controller-side library, read as
+  the second source for Part 103 device commands, the Part 303 event
+  information, the feature selectors and the 2009 Bank 0 layout. Values only,
+  never code — https://github.com/sde1000/python-dali
+- dali-drivers 1.0a5 (LGPL-3.0-or-later): python-dali's interface drivers,
+  among them Lunatone's LUBA protocol, and the source of the transaction
+  priority reading under Bus Timing — https://github.com/sde1000/dali-drivers
+- Tridonic DALI integration for Home Assistant, 0.4.0b2 (Apache-2.0), built on
+  the two above — https://github.com/tridonic-com/ha-dali
