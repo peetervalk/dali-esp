@@ -74,6 +74,20 @@ Two things an upgrade can meet:
 
 ### Changed
 
+- **Couplers are followed without a rule.** When a push-button coupler, or any
+  other master, switches or dims a gear address, a group or everyone, the lights
+  in Home Assistant follow. Until now each group needed an `observe` rule under
+  `headless_dispatch:`, a light set up on the device needed one too, and any
+  other rule matching the coupler's command took the `observe` rule's place.
+  - An `observe` rule on the coupler's own target can go. One left in place
+    does no harm, but keeps a later rule for the same command from running.
+    `observe` still applies a coupler's command to a different target.
+  - Any level command whose result is not known, such as RECALL MAX or a dim
+    step, now asks the lights for their levels, 0.6 s after the last one. Before,
+    only a command that a rule matched did.
+  - Following goes on during a scan, where rules do not run.
+  - **Host-tested:** what is followed, against an `observe` rule over every data
+    byte. **Unverified** on a bus.
 - **ESPHome 2026.9.0 or newer is required.** An older one is refused with a
   message that says so; until now the minimum was only written in
   `manifest.json`, which ESPHome does not read. 2026.9.0 is the first release

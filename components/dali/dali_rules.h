@@ -11,7 +11,7 @@
  *
  * A rule reads left to right, `<from> [type=N] [event=N] <action> <to>`:
  *
- *   bus:g0 observe g0                a coupler's own frame to group 0
+ *   bus:g0 observe g3                a coupler's frame to group 0, seen as g3's
  *   bus:a12 mirror g3                one to short address 12, sent on to group 3
  *   d3:1 event=0x002 toggle g2       input device 3, instance 1, short press
  *   dg4 off g1, ig4 off g1           device group 4, instance group 4

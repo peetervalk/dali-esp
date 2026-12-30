@@ -73,8 +73,9 @@ Protocol and state correctness come before broad new device support.
 - **Installations:** two run the ESPHome controller, called 1k and 2k
   throughout. Their bus layouts are at the top of `todo.md`.
 - **Couplers:** existing DALI-1 push-button couplers in direct-control mode
-  drive the lamps themselves. The controller observes their frames to keep
-  Home Assistant in step.
+  drive the lamps themselves. The controller follows their frames to keep
+  Home Assistant in step. It cannot stop or change what such a coupler does,
+  and a frame does not say which coupler sent it.
 
 ## What The Code Does
 
@@ -517,10 +518,20 @@ Protocol and state correctness come before broad new device support.
   - A sensor whose instance is off scheme 2 is logged once. That is a WARN
     when it polls on events or a dispatch rule keys on its device.
   - Event information is never published as a sensor value.
+- **Following other masters.** Every 16-bit level command another master sends
+  is applied to the lights it names, with no rule: off, a level, a dim step,
+  RECALL MAX or MIN, a scene. Nothing is transmitted for it.
+  - A light follows its own target, a broadcast, and, for a light on one address,
+    the groups in its `member_groups`.
+  - Off and a direct level are taken from the frame. For the rest, a full
+    refresh reads the levels 0.6 s after the last such command.
+  - It runs after the rules, so a `toggle` on the coupler's own target decides
+    from the state before the press.
+  - It goes on during a scan. The refresh waits for the scan to end.
 - **Headless dispatch.** Rules act on observed frames: legacy 16-bit
   coupler commands, and Part 103 events keyed by short address, instance,
-  instance group, device group or instance type. An `observe` rule keeps Home
-  Assistant in step with a coupler without retransmitting.
+  instance group, device group or instance type. An `observe` rule applies a
+  coupler's command to a target other than the one it names.
   - The rules are the YAML's `headless_dispatch:` until a set is saved on the
     device with `rule save`. That set then runs in the YAML's place, whole, and
     a WARN at boot says so when the YAML has rules too. A stored set that does
@@ -544,8 +555,8 @@ Protocol and state correctness come before broad new device support.
   - Home Assistant light writes keep their target and retry.
 
   The local-only `queue` verb is the exception. Headless events are drained so
-  their queue cannot overflow, but actions observed during a scan are dropped,
-  not replayed.
+  their queue cannot overflow, but rules do not run during a scan, and their
+  actions are not replayed.
 - **`bus_fault`** separates current availability from history. A frame that
   clocks out in full turns `Bus stuck (N total)` back into `OK (N past
   faults)`.

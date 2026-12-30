@@ -1375,6 +1375,24 @@ static void on_dispatch_done(DaliError result, const DaliDispatchResult *res,
 }
 
 /*
+ * Keep the lights in step with a command another master sent, such as a
+ * push-button coupler's to its group. No rule asks for it: the lamps have
+ * already obeyed.
+ */
+static void follow_command(const DaliInputEvent *event, const char *event_str)
+{
+    DaliDispatchResult result = {};
+    if (!dali_dispatch_follow(event, &s_toggle_state, &result)) return;
+    if (result.has_state) {
+        ESP_LOGD(TAG, "followed %s: %s level=%u", event_str,
+                 result.is_on ? "on" : "off", (unsigned)result.level);
+    } else {
+        ESP_LOGD(TAG, "followed %s: level unknown, reading it", event_str);
+    }
+    notify_lights(&result);
+}
+
+/*
  * Take the set the shell task has handed over, between two events, so that no
  * event meets half of it. Rules are unpacked outside the lock and put in one at
  * a time: the lock masks the TX bit clock's interrupt on this core, and is held
@@ -1418,7 +1436,8 @@ static void dali_task(void *raw_component)
         take_new_rules();
 
         /* Always drain the event queue to prevent overflow.
-         * Only dispatch if a headless table is loaded. */
+         * Only dispatch if a headless table is loaded. Another master's
+         * commands are followed either way. */
         DaliInputEventRecord rec;
         while (dali_event_queue_pop(&s_event_queue, &rec)) {
             /* Keep draining/observing events during a scan so the fixed queue
@@ -1426,9 +1445,9 @@ static void dali_task(void *raw_component)
              * traffic into the scan. Such actions are intentionally suppressed,
              * not replayed later when their physical context may be stale. */
             bool scan_active = component != nullptr && component->is_scan_running();
+            char event_str[48];
+            format_event(event_str, sizeof(event_str), &rec.event);
             if (s_dispatch_count > 0u && !scan_active) {
-                char event_str[48];
-                format_event(event_str, sizeof(event_str), &rec.event);
                 DaliDispatchResult result = {};
                 DaliError err = dali_dispatch_cb(s_dispatch_table, s_dispatch_count,
                                                  &rec.event, &s_toggle_state, &result,
@@ -1465,6 +1484,9 @@ static void dali_task(void *raw_component)
                  * once its frame has gone out. */
                 if (!result.pending) notify_lights(&result);
             }
+            /* After the rules; see dali_dispatch_follow(). During a scan too:
+             * it sends nothing, and the level read it may ask for waits. */
+            follow_command(&rec.event, event_str);
         }
 
         vTaskDelay(delay);

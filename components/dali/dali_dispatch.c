@@ -125,9 +125,9 @@ static void outcome_toggle(DispatchOutcome *o, bool on)
 }
 
 /*
- * Infer state from a legacy 16-bit command frame. OBSERVE applies it to the
- * frame a direct-control coupler already sent; MIRROR applies it to the copy
- * it sends to its own output.
+ * Infer state from a legacy 16-bit command frame. OBSERVE and
+ * dali_dispatch_follow() apply it to the frame a direct-control coupler already
+ * sent; MIRROR applies it to the copy it sends to its own output.
  *
  * Returns DALI_ERR_INVALID for an opcode this does not model.
  */
@@ -506,6 +506,37 @@ DaliError dali_dispatch_cb(const DaliDispatchEntry  *table,
     }
 
     return DALI_OK; /* no match — silently ignore */
+}
+
+bool dali_dispatch_follow(const DaliInputEvent    *event,
+                          DaliDispatchToggleState *toggle_state,
+                          DaliDispatchResult      *result_out)
+{
+    if (result_out != NULL) *result_out = (DaliDispatchResult){0};
+    if (event == NULL || event->frame_kind != DALI_EVENT_FRAME_LEGACY_16BIT) {
+        return false;
+    }
+
+    DaliTarget target;
+    switch (event->address_kind) {
+        case DALI_EVENT_ADDRESS_SHORT:
+            target = (DaliTarget){ .type = DALI_ADDR_SHORT, .address = event->address };
+            break;
+        case DALI_EVENT_ADDRESS_GROUP:
+            target = (DaliTarget){ .type = DALI_ADDR_GROUP, .address = event->address };
+            break;
+        case DALI_EVENT_ADDRESS_BROADCAST:
+            target = (DaliTarget){ .type = DALI_ADDR_BROADCAST, .address = 0u };
+            break;
+        default:
+            return false;
+    }
+
+    DispatchOutcome outcome = {0};
+    if (infer_legacy(event, target, &outcome) != DALI_OK) return false;
+    outcome_apply(toggle_state, &outcome);
+    if (result_out != NULL) *result_out = outcome.result;
+    return true;
 }
 
 DaliError dali_dispatch(const DaliDispatchEntry  *table,

@@ -119,7 +119,8 @@ dali:
   # source address kinds, event_information and its event_code alias, an
   # explicit instance, a scene action, and each output type.
   headless_dispatch:
-    # Legacy 16-bit coupler on group 0, state observed only.
+    # Legacy 16-bit coupler on group 0, state observed only. The device follows
+    # it without this; here to compile the action.
     - { frame_kind: legacy_16bit, address_kind: group, address: 0,
         action: observe, output_type: group, output_address: 0 }
     # Legacy broadcast, matched on the compatibility event_code alias.

@@ -204,7 +204,7 @@ A scene's level is stored in the gear by
 `config-dtr0 <target> set-scene <level> <scene>`.
 
 None of these updates the light entity. The gear's level moves and Home Assistant
-catches up on the next refresh pass, the same as after a wall switch.
+catches up on the next refresh pass.
 
 ```text
 level g0 128
@@ -1551,6 +1551,11 @@ capability is in `dali_capability_matrix.md`, what has yet to run in
 What this device does on its own when a switch, a sensor or a coupler speaks on
 the bus. Shell only: the native firmware dispatches nothing, and says so.
 
+A coupler that commands the lamps itself needs no rule. The lights in Home
+Assistant follow every level command another master sends. A rule cannot stop or
+change what such a coupler does, because the lamps have obeyed by the time this
+device sees the command. It can only do something more.
+
 ```text
 rule list                               # the rules, in the order they are tried
 rule add <rule>                         # add one at the end
@@ -1577,14 +1582,14 @@ A rule reads left to right:
 | | `none`, `none:I` | An event that names no device or group |
 | `type=` | `0`–`31` | Only from an instance of this type: 1 is a push button, 3 occupancy, 4 light. Not for `bus:` |
 | `event=` | `0`–`0x3FF`, `any` | Only this event. For `bus:`, the command or level byte, `0`–`0xFF`. Left out, every event |
-| `<action>` | `observe` | Send nothing; keep Home Assistant in step with what the coupler did. `bus:` only |
+| `<action>` | `observe` | Send nothing; apply the coupler's command to the light on `<to>` in Home Assistant. Not needed for the coupler's own target. `bus:` only |
 | | `mirror` | Send the same command or level on to `<to>`. `bus:` only |
 | | `recall_max`, `recall_min`, `off`, `go_to_last`, `dim_up`, `dim_down`, `scene=<0-15>` | Send that command |
 | | `toggle` | `off` when the target is on, `recall_max` when it is off |
 | `<to>` | `gN`, `aN`, `b` | The gear it acts on |
 
 ```text
-rule add bus:g0 observe g0              # a coupler already drives group 0
+rule add bus:g8 mirror g2               # a coupler set to an empty group drives g2
 rule add d3:1 event=0x002 toggle g2     # short press on d3, instance 1
 rule add ig3 type=3 recall_max g1       # occupancy in instance group 3
 rule add none scene=4 a7
@@ -1594,6 +1599,9 @@ rule add none scene=4 a7
   A restart goes back to what was last saved, until `rule save` stores it.
 - **Only the first rule that matches runs.** `rule list` marks a rule that never
   can, because an earlier one matches everything it does.
+- **A coupler can be handed over to rules** by programming it to send to a group
+  with no gear in it. Rules then decide what it does, and it does nothing while
+  this device is down.
 - **The device's rules replace the YAML's.** They start as the YAML's
   `headless_dispatch:`. The first `rule save` stores the whole set on the device,
   and from then on that set runs and the YAML's does not, a later change to the

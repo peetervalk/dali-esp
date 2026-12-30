@@ -79,9 +79,9 @@ typedef struct {
 typedef enum {
     /*
      * Observe a legacy 16-bit command frame and infer state without issuing any
-     * DALI command. Use this for direct-control BF6 couplers where the coupler
-     * already targeted the real group and the ESP32 only needs to update its
-     * local/HA state.
+     * DALI command, and apply it to the output target. A coupler's own target
+     * needs no entry: dali_dispatch_follow() does the same for every command
+     * frame. This is for state that belongs to a different target.
      */
     DALI_DISPATCH_ACTION_OBSERVE = 0,
 
@@ -127,8 +127,9 @@ typedef struct {
 
 /*
  * Tracks on/off state per target for DALI_DISPATCH_ACTION_TOGGLE.
- * OBSERVE and MIRROR also update this so a mix of legacy direct-control,
- * phantom-translation, and TOGGLE entries stays consistent.
+ * OBSERVE, MIRROR and dali_dispatch_follow() also update this so a mix of
+ * legacy direct-control, phantom-translation, and TOGGLE entries stays
+ * consistent.
  * Zero-initialize on startup; no persistence across power cycles.
  *
  * It holds what has happened on the bus: an observed frame at once, a
@@ -224,6 +225,26 @@ DaliError dali_dispatch_cb(const DaliDispatchEntry  *table,
                            DaliDispatchResult       *result_out,
                            DaliDispatchDoneCb        done,
                            void                     *done_ctx);
+
+/*
+ * Follow a 16-bit command another master sent, with no table entry: work out
+ * what it did to the target it names, as OBSERVE would, and apply that to
+ * toggle_state. Transmits nothing.
+ *
+ * Returns true when the frame set or moved a level. result_out then has matched
+ * set, and has_state when the level it left is known. Returns false, changing
+ * nothing but result_out, for everything else: a query, a configuration
+ * command, a Part 103 event, a NULL event.
+ *
+ * Call it after dali_dispatch_cb() for the same event. A TOGGLE keyed on a
+ * coupler's frame, and acting on that frame's own target, decides from the
+ * state before the press; following the frame first would hide it.
+ *
+ * Runs where dali_dispatch_cb() does. toggle_state and result_out may be NULL.
+ */
+bool dali_dispatch_follow(const DaliInputEvent    *event,
+                          DaliDispatchToggleState *toggle_state,
+                          DaliDispatchResult      *result_out);
 
 /* dali_dispatch_cb() without a completion callback. */
 DaliError dali_dispatch(const DaliDispatchEntry  *table,

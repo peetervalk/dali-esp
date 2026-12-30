@@ -36,6 +36,37 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-31 (couplers followed without a rule, on top of `2207ac6`)
+
+`dali_dispatch_follow()`, and its call in the DALI task for every event. The
+operator's couplers are DALI-1 and older Tridonic ones, programmed to command
+groups directly, so no rule can change what they do. All eight rules on the two
+sites were `observe`. **Nothing here touched a device, a bus or Home Assistant.**
+
+- **Host suites: 37/37,** `test_dispatch` with four new cases.
+  - Following gives what an `observe` entry gives for a frame's own target, for
+    every data byte, as a level and as a command, from on and from off.
+  - A `toggle` rule on the coupler's own target still alternates, because
+    following runs after the rules.
+  - Five faults put into the new function each failed a case. A sixth, dropping
+    its check for 24-bit events, cannot be seen: the parser gives those no target.
+- **With another compiler.** MSYS2 is not at `C:\msys64` on this machine, so the
+  suites ran on Zig 0.17.1's Clang, from a scratch folder, each source compiled
+  once and without `-Werror`. Unmodified `2207ac6` passed 37/37 the same way, with
+  the same three Clang-only warnings, in `test_discovery.c` and `test_web.c`. GCC
+  has not compiled this change's tests; CI will.
+- **Builds.** `dali_test.yaml` and `dali_test_locked.yaml` on ESPHome 2026.12.1,
+  the two sites' own configs against the working tree, 2k's with PSRAM, and the
+  native firmware on ESP-IDF 6.1.1. `dali_test.yaml` links at 148,727 B of static
+  RAM, the same as before. `dali_test_psram.yaml` was not built: no atomic changed.
+- **The page's script parses** in Edge. The one line added to it was not looked at.
+
+Not covered:
+
+- A coupler. The procedure is *Couplers followed without a rule* in `todo.md`.
+- The call in the DALI task, which no host test reaches. In particular, a press
+  during a scan, where rules do not run and following does.
+
 ### Verified locally on 2026-12-30 (lights set up on the device, on top of `37327bd`)
 
 `spares:`, the `light` and `restart` verbs, `export lights`, and the page's

@@ -147,6 +147,26 @@ the same tab, and within a few seconds connect with `tools/dali-shell`.
 closed when the page was left. Close that client and press Back: the page is
 `ready` again. Try a phone too: its browser keeps pages the same way.
 
+### Couplers followed without a rule
+
+Every level command another master sends now moves the lights it names, with no
+`observe` rule. Host-tested only. Use 1k, whose couplers command its groups
+directly, with the logger at DEBUG.
+
+1. Flash with the `observe` rules still in the YAML. Press a coupler off, on, and
+   hold it to dim. **Expected:** Home Assistant follows each, as before. The log
+   has a `dispatch observed` line and a `followed` line for each frame.
+2. Remove `headless_dispatch:` from the YAML and flash again. **Expected:** the
+   same, with only the `followed` lines. If rules were ever saved on the node,
+   `rule list` shows those instead: run `rule forget` first.
+3. While dimming, watch for `deferred level query firing`. **Expected:** once,
+   about 0.6 s after the button is let go, and the lights then show the new level.
+4. Add `rule add bus:g0 event=0x00 off g2`, or any pair of groups nobody minds,
+   and press group 0's coupler off. **Expected:** both groups go off, and both
+   lights show it. Then `rule remove 1`.
+5. Press a coupler during `discover`. **Expected:** an off shows in Home Assistant
+   at once. A dim or a RECALL MAX shows after the walk.
+
 ### Lights set up on the device
 
 `spares:`, `light` and the page's **Lights** view have run in QEMU only, against
@@ -176,8 +196,9 @@ entry.
 
 `rule` and the page's **Rules** view have run in QEMU only, with events put into
 the queue by hand; see `project_log.md`, 2026-12-30. Use a node with a wall
-switch or a Steinel, and a lamp nobody minds. Keep its `headless_dispatch:`
-rules as they are in the YAML.
+switch or a Steinel, and a lamp nobody minds. A coupler that commands the lamps
+itself will not do: no rule changes what it does. Steps 1, 4, 5 and 7 need at
+least one rule under `headless_dispatch:`.
 
 1. Open **Rules**. **Expected:** the YAML's rules, `from the YAML`, in order.
 2. Press **Discover** on the Map, select a control device, and press **Add a
@@ -1373,6 +1394,9 @@ wrong goes here.
   makes `!secret dali_shell_key` a new line in every installer's
   `secrets.yaml`, and closes the port `tools/dali-shell` uses.
 - **Say at the top of the release's section** that it needs ESPHome 2026.9.0.
+- **Remove `headless_dispatch:` from the README example.** Its one rule observes a
+  coupler, which `main` still needs and the release will not. `v3.2.1` is the last
+  tag where the comment above it is true.
 - **Decide whether `dali-starter.yaml` reserves lights with `spares:`.** It has
   no `light:` entry today. With one, a new installation could be set up from the
   page without a second build.

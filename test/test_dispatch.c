@@ -1100,6 +1100,132 @@ void test_observe_is_final_not_pending(void)
     TEST_ASSERT_EQUAL(0, s_done_count);
 }
 
+/* ── Following another master's commands ─────────────────────────────────── */
+
+/* A coupler's frame to every kind of target, with no table anywhere. */
+void test_follow_applies_a_command_to_the_target_it_names(void)
+{
+    DaliDispatchToggleState state = { .group_on = 1u << 6u };
+    DaliDispatchResult result;
+
+    DaliInputEvent off = make_legacy(DALI_EVENT_ADDRESS_GROUP, 6, true, 0x00u);
+    TEST_ASSERT_TRUE(dali_dispatch_follow(&off, &state, &result));
+    TEST_ASSERT_TRUE(result.matched);
+    TEST_ASSERT_TRUE(result.has_state);
+    TEST_ASSERT_FALSE(result.is_on);
+    TEST_ASSERT_FALSE(result.pending);
+    TEST_ASSERT_EQUAL_INT(DALI_ADDR_GROUP, result.target.type);
+    TEST_ASSERT_EQUAL_UINT8(6u, result.target.address);
+    TEST_ASSERT_EQUAL_HEX16(0u, state.group_on);
+
+    DaliInputEvent level = make_legacy(DALI_EVENT_ADDRESS_SHORT, 12, false, 123u);
+    TEST_ASSERT_TRUE(dali_dispatch_follow(&level, &state, &result));
+    TEST_ASSERT_TRUE(result.has_state);
+    TEST_ASSERT_TRUE(result.is_on);
+    TEST_ASSERT_EQUAL_UINT8(123u, result.level);
+    TEST_ASSERT_EQUAL_INT(DALI_ADDR_SHORT, result.target.type);
+    TEST_ASSERT_EQUAL_UINT8(12u, result.target.address);
+    TEST_ASSERT_TRUE((state.short_on >> 12u) & 1u);
+
+    DaliFrame frame = { .data = 0xFF00u, .bit_length = DALI_FORWARD_FRAME_BITS };
+    DaliInputEvent all_off;
+    TEST_ASSERT_EQUAL(DALI_OK, dali_event_parse_frame(&frame, &all_off));
+    state.broadcast_on = true;
+    TEST_ASSERT_TRUE(dali_dispatch_follow(&all_off, &state, &result));
+    TEST_ASSERT_TRUE(result.has_state);
+    TEST_ASSERT_FALSE(result.is_on);
+    TEST_ASSERT_EQUAL_INT(DALI_ADDR_BROADCAST, result.target.type);
+    TEST_ASSERT_FALSE(state.broadcast_on);
+
+    dali_sched_run();
+    TEST_ASSERT_EQUAL_UINT8(0u, s_tx_count);
+}
+
+/* Following is OBSERVE on the frame's own target, for every data byte. */
+void test_follow_agrees_with_an_observe_entry_on_every_frame(void)
+{
+    DaliDispatchEntry table[] = {
+        { { DALI_EVENT_FRAME_LEGACY_16BIT, DALI_EVENT_ADDRESS_GROUP, 3,
+            DALI_DISPATCH_OPCODE_ANY, DALI_DISPATCH_INSTANCE_ANY,
+            DALI_DISPATCH_GROUP_EITHER, false, 0u },
+          { DALI_ADDR_GROUP, 3 }, DALI_DISPATCH_ACTION_OBSERVE, 0 },
+    };
+    unsigned followed = 0u;
+    for (unsigned selector = 0u; selector < 2u; selector++) {
+        for (unsigned data = 0u; data <= 0xFFu; data++) {
+            for (unsigned was_on = 0u; was_on < 2u; was_on++) {
+                DaliInputEvent ev = make_legacy(DALI_EVENT_ADDRESS_GROUP, 3,
+                                                selector != 0u, (uint8_t)data);
+                DaliDispatchToggleState by_rule = { .group_on = (uint16_t)(was_on << 3u) };
+                DaliDispatchToggleState by_follow = by_rule;
+                DaliDispatchResult want = {0};
+                DaliDispatchResult got = {0};
+
+                DaliError err = dali_dispatch(table, 1u, &ev, &by_rule, &want);
+                bool moved = dali_dispatch_follow(&ev, &by_follow, &got);
+                TEST_ASSERT_EQUAL(err == DALI_OK, moved);
+                TEST_ASSERT_EQUAL(want.matched, got.matched);
+                TEST_ASSERT_EQUAL(want.has_state, got.has_state);
+                TEST_ASSERT_EQUAL(want.is_on, got.is_on);
+                TEST_ASSERT_EQUAL_UINT8(want.level, got.level);
+                TEST_ASSERT_EQUAL_HEX16(by_rule.group_on, by_follow.group_on);
+                if (moved) followed++;
+            }
+        }
+    }
+    /* 256 levels, commands 0x00-0x08 and 0x0A, and 16 scenes; each twice. */
+    TEST_ASSERT_EQUAL_UINT(2u * (256u + 10u + 16u), followed);
+}
+
+void test_follow_ignores_what_moves_no_light(void)
+{
+    DaliDispatchToggleState state = { .group_on = 0xFFFFu, .short_on = 1u };
+    DaliDispatchResult result = { .matched = true, .has_state = true };
+
+    DaliInputEvent query = make_legacy(DALI_EVENT_ADDRESS_GROUP, 2, true, 0xA0u);
+    TEST_ASSERT_FALSE(dali_dispatch_follow(&query, &state, &result));
+    TEST_ASSERT_FALSE(result.matched);
+    TEST_ASSERT_FALSE(result.has_state);
+
+    DaliInputEvent config = make_legacy(DALI_EVENT_ADDRESS_SHORT, 0, true, 0x20u); /* RESET */
+    TEST_ASSERT_FALSE(dali_dispatch_follow(&config, &state, &result));
+
+    DaliInputEvent press = make_dali2(DALI_EVENT_ADDRESS_SHORT, 3, 0, 0x02u);
+    TEST_ASSERT_FALSE(dali_dispatch_follow(&press, &state, &result));
+
+    TEST_ASSERT_FALSE(dali_dispatch_follow(NULL, &state, &result));
+    TEST_ASSERT_EQUAL_HEX16(0xFFFFu, state.group_on);
+    TEST_ASSERT_EQUAL_HEX64(1u, state.short_on);
+
+    /* Both outputs are optional. */
+    DaliInputEvent off = make_legacy(DALI_EVENT_ADDRESS_GROUP, 2, true, 0x00u);
+    TEST_ASSERT_TRUE(dali_dispatch_follow(&off, NULL, NULL));
+}
+
+/* A coupler that can only send RECALL MAX, made a toggle by a rule on the same
+ * group. Following each frame after the rule leaves its decision alone. */
+void test_follow_after_a_toggle_on_the_same_target_keeps_it_toggling(void)
+{
+    DaliInputEvent press = make_legacy(DALI_EVENT_ADDRESS_GROUP, 0, true, 0x05u);
+    DaliDispatchEntry table[] = {
+        { { DALI_EVENT_FRAME_LEGACY_16BIT, DALI_EVENT_ADDRESS_GROUP, 0,
+            DALI_DISPATCH_OPCODE_ANY, DALI_DISPATCH_INSTANCE_ANY,
+            DALI_DISPATCH_GROUP_EITHER, false, 0u },
+          { DALI_ADDR_GROUP, 0 }, DALI_DISPATCH_ACTION_TOGGLE, 0 },
+    };
+    static const uint32_t expected[] = { 0x8105u, 0x8100u, 0x8105u, 0x8100u };
+    DaliDispatchToggleState state = {0};
+
+    for (unsigned i = 0u; i < sizeof(expected) / sizeof(expected[0]); i++) {
+        TEST_ASSERT_EQUAL(DALI_OK, dali_dispatch(table, 1u, &press, &state, NULL));
+        TEST_ASSERT_TRUE(dali_dispatch_follow(&press, &state, NULL));
+        advance_to_next_forward();
+        dali_sched_run();
+        TEST_ASSERT_EQUAL_HEX32(expected[i], s_last_tx.data);
+        finish_tx();
+    }
+}
+
 /* ── Main ────────────────────────────────────────────────────────────────── */
 
 int main(void)
@@ -1148,5 +1274,10 @@ int main(void)
     RUN_TEST(test_toggle_second_press_before_the_first_is_sent_toggles_back);
     RUN_TEST(test_toggle_falls_back_when_the_queued_frame_fails);
     RUN_TEST(test_observe_is_final_not_pending);
+    /* Following another master's commands */
+    RUN_TEST(test_follow_applies_a_command_to_the_target_it_names);
+    RUN_TEST(test_follow_agrees_with_an_observe_entry_on_every_frame);
+    RUN_TEST(test_follow_ignores_what_moves_no_light);
+    RUN_TEST(test_follow_after_a_toggle_on_the_same_target_keeps_it_toggling);
     return UNITY_END();
 }

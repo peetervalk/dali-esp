@@ -12,7 +12,7 @@ A reusable C protocol stack (`components/dali`) drives the bus — PHY, schedule
 - Bus scan and discovery from Home Assistant; scan-verified group membership is persisted to flash and survives reboots; control-gear and control-device commissioning through the native serial CLI or the TCP diagnostic shell with `allow_commissioning: true`
 - Backup and restore keyed to each unit's Bank 0 identification number rather than its address: short addresses in both address spaces, gear group membership, and control-device instance settings
 - DALI-2 input devices: occupancy, lux, temperature, humidity — authoritative polling, with any event that could be the instance's own requesting an immediate poll (`poll_on_event`): exactly on event scheme 2 (device/instance), by inference on the others, and a log warning when a polled instance is not on scheme 2
-- Passive observation of existing pushbutton couplers (`headless_dispatch`): couplers keep commanding the lamps, ESP32 keeps HA state in sync
+- Existing pushbutton couplers keep commanding the lamps, and the lights in HA follow, with nothing to configure
 - Diagnostic shell over TCP (`shell:`): the full native CLI — discover, identify, commissioning, live trace, rolling capture, JSON export — from a terminal, with no serial cable. The same shell, running the same code, as the serial console on a native ESP-IDF build
 - Free-text DALI command console in HA: queries, config, memory bank read/write, raw 16/24-bit frames
 - Protocol core is plain C with no ESPHome dependency; protocol and cross-task

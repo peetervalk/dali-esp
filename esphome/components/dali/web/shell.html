@@ -1940,6 +1940,7 @@
           }))));
         if (count > 1) listEl.append(h("p", { class: "muted", text: "The first rule that matches is the one that runs." }));
       }
+      listEl.append(h("p", { class: "muted", text: "Home Assistant follows a coupler's own commands to the lights without a rule." }));
       stateChanged();
     }
 

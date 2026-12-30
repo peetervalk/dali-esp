@@ -735,8 +735,8 @@ data = (target_address_byte << 8) | command_or_level_byte
 ```
 
 Legacy frames identify the target and action, not the source coupler or button.
-Existing BF6 couplers use this mode successfully; the ESP32 observes the frames
-and syncs Home Assistant state.
+Existing BF6 couplers use this mode successfully; the ESP32 follows the frames,
+with no dispatch rule, and syncs Home Assistant state.
 
 ## Vendor Opcodes
 

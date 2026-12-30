@@ -238,6 +238,7 @@ a gap.
 | Multi-byte input polling | `dali_input_poll_build_value_sequence` | `sensor poll` | yes | yes | yes |
 | Event decode | `dali_event_*` | `events`, `capture`, `find switches` | yes | yes | yes |
 | Event dispatch rules | `dali_dispatch_*` | n/a | yes | yes | yes |
+| Following another master's commands without a rule | `dali_dispatch_follow` | n/a | yes | no | yes (automatic) |
 | Dispatch rules set on the device | `dali_rules_*` | `rule`, which says nothing dispatches there | yes | no | yes (`rule`, `export rules`) |
 | Dispatch state from transmission, not admission | `dali_dispatch_cb` | n/a | yes | no | yes |
 | Dispatch on instance group vs device group, and on instance type | `DaliDispatchKey.group_kind`, `match_instance_type` | n/a | yes | no | yes (YAML `instance_group`, `device_group`, `instance_type`) |
