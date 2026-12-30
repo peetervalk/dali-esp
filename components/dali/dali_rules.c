@@ -362,16 +362,6 @@ bool dali_rule_parse(const DaliCliTokens *t, uint8_t first, DaliDispatchEntry *o
     return true;
 }
 
-static void format_target(char *buf, size_t cap, DaliTarget target)
-{
-    if (target.type == DALI_ADDR_BROADCAST) {
-        snprintf(buf, cap, "b");
-    } else {
-        snprintf(buf, cap, "%c%u", target.type == DALI_ADDR_GROUP ? 'g' : 'a',
-                 (unsigned)target.address);
-    }
-}
-
 #define RULE_FROM_MAX 12u   /* "bus:a63", "none:31" */
 
 static void format_from(char *buf, size_t cap, const DaliDispatchKey *k)
@@ -383,8 +373,8 @@ static void format_from(char *buf, size_t cap, const DaliDispatchKey *k)
                                                                 : DALI_ADDR_BROADCAST,
             .address = k->address,
         };
-        char to[5];
-        format_target(to, sizeof(to), target);
+        char to[DALI_CLI_TARGET_TEXT_MAX];
+        dali_cli_format_target(target, to, sizeof(to));
         snprintf(buf, cap, "bus:%s", to);
         return;
     }
@@ -410,9 +400,9 @@ size_t dali_rule_format(const DaliDispatchEntry *e, char *buf, size_t cap)
     buf[0] = '\0';
     if (!dali_rule_valid(e, NULL)) return 0u;
 
-    char from[RULE_FROM_MAX], to[5], type[10] = "", event[14] = "", scene[5] = "";
+    char from[RULE_FROM_MAX], to[DALI_CLI_TARGET_TEXT_MAX], type[10] = "", event[14] = "", scene[5] = "";
     format_from(from, sizeof(from), &e->key);
-    format_target(to, sizeof(to), e->output);
+    dali_cli_format_target(e->output, to, sizeof(to));
     if (e->key.match_instance_type) {
         snprintf(type, sizeof(type), " type=%u", (unsigned)e->key.instance_type);
     }
@@ -591,13 +581,13 @@ void dali_rules_print_json(const DaliCliOut *out, const DaliRuleSet *set,
     bool first = true;
     for (uint8_t i = 0u; i < set->count; i++) {
         DaliDispatchEntry e;
-        char text[DALI_RULE_TEXT_MAX], from[RULE_FROM_MAX], to[5];
+        char text[DALI_RULE_TEXT_MAX], from[RULE_FROM_MAX], to[DALI_CLI_TARGET_TEXT_MAX];
         if (!dali_rule_unpack(&set->rule[i], &e) ||
             dali_rule_format(&e, text, sizeof(text)) == 0u) {
             continue;
         }
         format_from(from, sizeof(from), &e.key);
-        format_target(to, sizeof(to), e.output);
+        dali_cli_format_target(e.output, to, sizeof(to));
         dali_cli_printf(out, "%s\r\n    {\"position\": %u, \"text\": \"%s\", \"from\": \"%s\"",
                         first ? "" : ",", (unsigned)(i + 1u), text, from);
         first = false;

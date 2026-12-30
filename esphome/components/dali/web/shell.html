@@ -325,27 +325,31 @@
   #hint { color: var(--bad); font-size: 13px; padding: 0 16px 8px; margin: 0; background: var(--surface); }
   #hint:empty { display: none; }
 
-  /* Rules */
-  .rules h2 { font-size: 15px; margin: 0 0 8px; }
-  .rules .note { color: var(--warn); font-size: 13px; margin: 0 0 8px; }
-  .rules .note:empty { display: none; }
-  .rules table { border-collapse: collapse; font-size: 14px; margin-bottom: 16px; }
-  .rules th, .rules td { border-bottom: 1px solid var(--border); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
-  .rules th { color: var(--muted); font-weight: 400; font-size: 13px; }
-  .rules td.do { white-space: nowrap; }
-  .rules td.do button { font-size: 12px; padding: 2px 8px; margin-left: 4px; }
-  .rules tr.never td { color: var(--muted); }
-  .rules tr.editing td { background: var(--sunk); }
-  .rules td .why { display: block; color: var(--warn); font-size: 12px; }
-  #rule-form { display: block; max-width: 620px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
-  #rule-form fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border: 0; margin: 0 0 8px; padding: 0; }
-  #rule-form legend { float: left; width: 52px; padding: 0; color: var(--muted); font-size: 13px; }
-  #rule-form label { font: inherit; font-size: 13px; color: var(--text); }
-  #rule-form select, #rule-form input { font: inherit; font-size: 14px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
-  #rule-form input { width: 74px; }
-  #rule-form p { margin: 8px 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  /* Lights and Rules: a list to edit, and a form under it */
+  .edits h2 { font-size: 15px; margin: 0 0 8px; }
+  .edits .note { color: var(--warn); font-size: 13px; margin: 0 0 8px; }
+  .edits .note:empty { display: none; }
+  .edits table { border-collapse: collapse; font-size: 14px; margin-bottom: 16px; }
+  .edits th, .edits td { border-bottom: 1px solid var(--border); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+  .edits th { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .edits td.do { white-space: nowrap; }
+  .edits td.do button { font-size: 12px; padding: 2px 8px; margin-left: 4px; }
+  .edits tr.never td { color: var(--muted); }
+  .edits tr.editing td { background: var(--sunk); }
+  .edits td .why { display: block; color: var(--warn); font-size: 12px; }
+  .entry { display: block; max-width: 620px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+  .entry[hidden] { display: none; }
+  .entry fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border: 0; margin: 0 0 8px; padding: 0; }
+  .entry fieldset[hidden] { display: none; }
+  .entry legend { float: left; width: 52px; padding: 0; color: var(--muted); font-size: 13px; }
+  .entry label { font: inherit; font-size: 13px; color: var(--text); }
+  .entry select, .entry input { font: inherit; font-size: 14px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+  .entry input { width: 74px; }
+  .entry input.wide { width: 260px; max-width: 100%; }
+  .entry p { margin: 8px 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .entry summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
   @media (max-width: 519px) {
-    .rules td.do { white-space: normal; }
+    .edits td.do { white-space: normal; }
   }
 
   /* Unlock: in place of everything that needs a session */
@@ -386,6 +390,7 @@
     <button type="button" role="tab" data-view="terminal" aria-selected="true">Terminal</button>
     <button type="button" role="tab" data-view="help" aria-selected="false">Help</button>
     <button type="button" role="tab" data-view="map" aria-selected="false">Map</button>
+    <button type="button" role="tab" data-view="lights" aria-selected="false">Lights</button>
     <button type="button" role="tab" data-view="rules" aria-selected="false">Rules</button>
   </nav>
   <span class="spacer"></span>
@@ -427,6 +432,56 @@
     <div id="map-body" class="scroll map"></div>
   </section>
 
+  <section id="view-lights" class="view" role="tabpanel" aria-label="Lights" hidden>
+    <div class="toolbar">
+      <button id="lights-save" type="button" class="primary" title="Keep this list; the next start puts it to use" disabled>Save</button>
+      <button id="lights-revert" type="button" title="Go back to the list as it was last saved" disabled>Undo changes</button>
+      <button id="lights-restart" type="button" title="Restart the device, so that Home Assistant gets the saved lights" hidden>Restart to use them</button>
+      <span id="lights-note" class="muted"></span>
+    </div>
+    <div class="scroll edits">
+      <p id="lights-message" class="note" role="status"></p>
+      <div id="lights-list"></div>
+      <form id="light-form" class="entry" autocomplete="off">
+        <h2 id="light-title">Add a light</h2>
+        <fieldset>
+          <legend>Name</legend>
+          <input id="light-name" type="text" class="wide" maxlength="31" spellcheck="false">
+        </fieldset>
+        <p id="light-rename" class="muted" hidden>Home Assistant will see a new light under the new name. To only show another name there, rename it in Home Assistant.</p>
+        <fieldset>
+          <legend>drives</legend>
+          <select id="light-target" aria-label="Target"></select>
+          <input id="light-number" type="number" min="0" aria-label="Its number">
+        </fieldset>
+        <details id="light-more">
+          <summary>What the gear reports is used unless you set it here</summary>
+          <fieldset>
+            <legend>levels</legend>
+            <label>lowest <input id="light-min" type="number" min="1" max="254" placeholder="auto"></label>
+            <label>highest <input id="light-max" type="number" min="1" max="254" placeholder="auto"></label>
+          </fieldset>
+          <fieldset>
+            <legend>curve</legend>
+            <select id="light-curve" aria-label="Dimming curve"><option>auto</option><option>standard</option><option>linear</option></select>
+          </fieldset>
+          <fieldset>
+            <legend>ask</legend>
+            <label>gear address <input id="light-query" type="number" min="0" max="63" placeholder="auto"></label> <span class="muted">for its level</span>
+          </fieldset>
+          <fieldset id="light-groups-box">
+            <legend>groups</legend>
+            <input id="light-groups" type="text" placeholder="none" aria-label="Groups this gear is in"> <span class="muted">as in 0,2,5: it follows what a switch tells them</span>
+          </fieldset>
+        </details>
+        <div class="acts">
+          <button id="light-submit" type="submit" class="primary" disabled>Add</button>
+          <button id="light-cancel" type="button" hidden>Cancel</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
   <section id="view-rules" class="view" role="tabpanel" aria-label="Rules" hidden>
     <div class="toolbar">
       <button id="rules-save" type="button" class="primary" title="Keep these rules over a restart" disabled>Save</button>
@@ -434,10 +489,10 @@
       <button id="rules-forget" type="button" title="Erase the rules saved on this device, and run the YAML's" hidden>Use the YAML's rules</button>
       <span id="rules-note" class="muted"></span>
     </div>
-    <div class="scroll rules">
+    <div class="scroll edits">
       <p id="rules-message" class="note" role="status"></p>
       <div id="rules-list"></div>
-      <form id="rule-form" class="card" autocomplete="off">
+      <form id="rule-form" class="entry" autocomplete="off">
         <h2 id="rule-title">Add a rule</h2>
         <fieldset>
           <legend>When</legend>
@@ -629,6 +684,8 @@
   const queue = [];
   let session = 0;              // counts connections; caches belong to one
   let returning = false;        // shown again before its old socket has closed
+  let restartUntil = 0;         // `restart` was run: keep trying to connect till then
+  const RESTART_WAIT_MS = 90000;
 
   /*
    * A reload can reach the device before the close of the page it replaced does,
@@ -651,6 +708,7 @@
     else if (current) setState("running", "running");
     else setState("connecting", "connected");
     BusMap.stateChanged();
+    Lights.stateChanged();
     Rules.stateChanged();
   }
 
@@ -665,6 +723,7 @@
     if (ws === null || ws.readyState !== WebSocket.OPEN || !prompted || current || !queue.length) return;
     current = queue.shift();
     prompted = false;
+    if (/^\s*restart\b/.test(current.line)) restartUntil = Date.now() + RESTART_WAIT_MS;
     ws.send(LOCK ? channel.seal(current.line) : current.line);
     updateState();
   }
@@ -801,7 +860,7 @@
     if (ws) return;
     if (LOCK && key === null) { askForKey(); return; }
     reconnectBtn.hidden = true;
-    setState("connecting", "connecting");
+    setState("connecting", Date.now() < restartUntil ? "restarting" : "connecting");
     partial = null;
     let sock;
     try {
@@ -846,6 +905,13 @@
         connect();
         return;
       }
+      if (Date.now() < restartUntil) {
+        setState("connecting", "restarting");
+        Lights.stateChanged();
+        Rules.stateChanged();
+        setTimeout(connect, 1500);
+        return;
+      }
       if (ev.code === 1013 && busyTries < BUSY_RETRIES) {
         busyTries++;
         setState("connecting", "connecting");
@@ -858,6 +924,7 @@
       reconnectBtn.hidden = false;
       Help.disconnected();
       BusMap.stateChanged();
+      Lights.stateChanged();
       Rules.stateChanged();
       if (LOCK && ev.code === CLOSE_LOCKED && !letIn) {
         forgetKey();
@@ -987,9 +1054,10 @@
   function showView(name) {
     activeView = name;
     tabs.forEach(function (b) { b.setAttribute("aria-selected", b.dataset.view === name ? "true" : "false"); });
-    ["terminal", "help", "map", "rules"].forEach(function (v) { $("view-" + v).hidden = v !== name; });
+    ["terminal", "help", "map", "lights", "rules"].forEach(function (v) { $("view-" + v).hidden = v !== name; });
     if (name === "help") Help.show();
     if (name === "map") BusMap.show();
+    if (name === "lights") Lights.show();
     if (name === "rules") Rules.show();
   }
   tabs.forEach(function (b) { b.addEventListener("click", function () { showView(b.dataset.view); }); });
@@ -1582,6 +1650,8 @@
                                   onclick: function () { runCommand("identify a" + addr, false).catch(function () {}); } }));
         acts.append(h("button", { type: "button", text: "Status", title: "QUERY STATUS, decoded, in the Terminal",
                                   onclick: function () { runCommand("status a" + addr, false).catch(function () {}); showView("terminal"); } }));
+        acts.append(h("button", { type: "button", text: "Add to Home Assistant", title: "Set up a light for this gear",
+                                  onclick: function () { Lights.addFor("a" + addr, record.groups); } }));
       }
       if (space === "device" && record) {
         acts.append(h("button", { type: "button", text: "Instances", title: "Read its instance types, in the Terminal",
@@ -1664,7 +1734,19 @@
       const gearList = Object.keys(gearBy).map(function (a) { return gearBy[a]; })
         .sort(function (x, y) { return x.address - y.address; });
       const matrix = groupMatrix(gearList);
-      if (matrix) body.append(h("h2", { text: "Groups" }), matrix);
+      if (matrix) {
+        const inUse = [];
+        gearList.forEach(function (d) { (d.groups || []).forEach(function (g) { if (inUse.indexOf(g) < 0) inUse.push(g); }); });
+        inUse.sort(function (a, b) { return a - b; });
+        body.append(h("h2", { text: "Groups" }), matrix);
+        if (inUse.length) {
+          body.append(h("p", { class: "muted", text: "Add a group to Home Assistant as one light:" }),
+            h("div", { class: "chips" }, inUse.map(function (g) {
+              return h("button", { type: "button", class: "chip", text: "g" + g, title: "Set up a light for group " + g,
+                                   onclick: function () { Lights.addFor("g" + g); } });
+            })));
+        }
+      }
 
       const switches = Array.isArray(inventory.switches) ? inventory.switches : [];
       if (switches.length) {
@@ -1696,6 +1778,92 @@
    * each rule and this page only words it. Rules belong to the device, not to
    * the session: whoever connects next sees the same ones.
    */
+  /*
+   * What Lights and Rules have in common: a list the device keeps, read with one
+   * line and edited with others. `o.verb` starts everything the device says about
+   * a line it will not run; `o.render` draws, and `o.view` is the tab.
+   */
+  function Editor(o) {
+    let readSession = -1;
+    const ed = {
+      data: null,
+      working: false,
+      off: function () { return ws === null || ed.working || !ed.data; },
+      say: function (text) { o.message.textContent = text || ""; },
+      read: function () {
+        readSession = session;
+        return runCommand(o.list, true).then(function (text) { ed.data = parseJsonReply(text); });
+      },
+      /* On this tab in a new session: somebody else may have been at the list. */
+      stale: function () {
+        return activeView === o.view && ws !== null && prompted && !ed.working && readSession !== session;
+      },
+      /* Run lines until the device refuses one, then read the list again,
+       * whatever happened. Resolves to whether they all ran. */
+      run: function (lines) {
+        if (ws === null || ed.working) return Promise.resolve(false);
+        ed.working = true;
+        ed.say("");
+        o.stateChanged();
+        let said = "";
+        return lines.reduce(function (before, line) {
+          return before.then(function () {
+            if (said) return "";
+            return runCommand(line, true);
+          }).then(function (text) {
+            const answer = text.trim();
+            if (answer.indexOf(o.verb + ": ") === 0) said = answer.slice(o.verb.length + 2);
+          });
+        }, Promise.resolve()).then(ed.read).then(function () {
+          ed.say(said);
+          return !said;
+        }, function (e) {
+          ed.say(ws === null ? "" : e.message);
+          return false;
+        }).then(function (ok) {
+          ed.working = false;
+          o.render();
+          return ok;
+        });
+      },
+      /* Read the list for the first time, or again. `before` may fetch more. */
+      show: function (before) {
+        if (ws === null || ed.working) { o.render(); return; }
+        ed.working = true;
+        (before ? before() : Promise.resolve()).then(ed.read).then(function () { ed.say(""); }, function (e) {
+          ed.data = null;
+          ed.say(e.message);
+        }).then(function () { ed.working = false; o.render(); });
+        o.render();
+      }
+    };
+    return ed;
+  }
+  /* "d3:1" or "g5" as its parts. The longest prefix first, so "dg4" is not
+   * device g4. */
+  function splitText(text, list) {
+    const kinds = list.slice().sort(function (a, b) { return b.id.length - a.id.length; });
+    const kind = kinds.filter(function (k) { return text.indexOf(k.id) === 0; })[0];
+    const rest = text.slice(kind.id.length).split(":");
+    return { kind: kind, number: rest[0], instance: rest[1] };
+  }
+  function partWords(parts) { return parts.kind.label + (parts.number ? " " + parts.number : ""); }
+  function byId(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
+  function fillSelect(select, list) {
+    select.append.apply(select, list.map(function (x) { return h("option", { value: x.id, text: x.label }); }));
+  }
+  /* A number box that is there only when its kind has a number. */
+  function limitNumber(input, max) {
+    input.hidden = max === undefined;
+    if (max !== undefined) input.max = max;
+    if (max !== undefined && input.value === "") input.value = "0";
+  }
+  const TARGETS = [
+    { id: "g", label: "gear group", number: 15 },
+    { id: "a", label: "gear address", number: 63 },
+    { id: "b", label: "every gear" }
+  ];
+
   const Rules = (function () {
     // The rule text's own prefixes, dali_rules.h, and how the page says them.
     const SOURCES = [
@@ -1708,51 +1876,29 @@
       { id: "bus:a", label: "a coupler, to gear address", number: 63 },
       { id: "bus:b", label: "a coupler, to every gear" }
     ];
-    const TARGETS = [
-      { id: "g", label: "gear group", number: 15 },
-      { id: "a", label: "gear address", number: 63 },
-      { id: "b", label: "every gear" }
-    ];
     const listEl = $("rules-list");
     const noteEl = $("rules-note");
-    const messageEl = $("rules-message");
-    let data = null;
     let actions = null;
     let editing = 0;            // the position being changed; 0 is adding one
-    let working = false;
-    let readSession = -1;
+    const ed = Editor({ view: "rules", verb: "rule", list: "export rules", message: $("rules-message"),
+                        render: function () { render(); }, stateChanged: function () { stateChanged(); } });
+    function run(line) { return ed.run([line]); }
 
-    function byId(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
-    function options(select, list) {
-      select.append.apply(select, list.map(function (x) { return h("option", { value: x.id, text: x.label }); }));
-    }
-    options($("rule-source"), SOURCES);
-    options($("rule-target"), TARGETS);
-
-    // "d3:1" as its parts. The longest prefix first, so "dg4" is not device g4.
-    function split(text, list) {
-      const kinds = list.slice().sort(function (a, b) { return b.id.length - a.id.length; });
-      const kind = kinds.filter(function (k) { return text.indexOf(k.id) === 0; })[0];
-      const rest = text.slice(kind.id.length).split(":");
-      return { kind: kind, number: rest[0], instance: rest[1] };
-    }
-    function words(parts) { return parts.kind.label + (parts.number ? " " + parts.number : ""); }
+    fillSelect($("rule-source"), SOURCES);
+    fillSelect($("rule-target"), TARGETS);
     function hex(n) { return "0x" + n.toString(16).toUpperCase().padStart(2, "0"); }
     function when(rule) {
-      const from = split(rule.from, SOURCES);
-      return words(from) + (from.instance ? ", instance " + from.instance : "") +
+      const from = splitText(rule.from, SOURCES);
+      return partWords(from) + (from.instance ? ", instance " + from.instance : "") +
         (rule.type !== undefined ? ", type " + rule.type : "") + ": " +
         (rule.event === undefined ? "any " : "") + (from.kind.input ? "event" : "command") +
         (rule.event === undefined ? "" : " " + hex(rule.event));
     }
 
     function stateChanged() {
-      // A new session, on this view: somebody else may have been at the rules.
-      if (activeView === "rules" && ws !== null && prompted && !working && readSession !== session) {
-        show();
-        return;
-      }
-      const off = ws === null || working || !data;
+      if (ed.stale()) { show(); return; }
+      const off = ed.off();
+      const data = ed.data;
       $("rules-save").disabled = off || !data.unsaved;
       $("rules-revert").disabled = off || !data.unsaved;
       $("rules-forget").disabled = off;
@@ -1760,41 +1906,9 @@
       listEl.querySelectorAll("button").forEach(function (b) { b.disabled = off || b.dataset.end === "true"; });
       preview();
     }
-    function say(text) { messageEl.textContent = text || ""; }
-
-    function read() {
-      readSession = session;
-      return runCommand("export rules", true).then(function (text) {
-        data = parseJsonReply(text);
-      });
-    }
-    /* Run one `rule` line, then read the rules again, whatever it did. The
-     * device answers an edit with the new list, and anything it will not do
-     * with a line that starts "rule: ". */
-    function run(line) {
-      if (ws === null || working) return Promise.resolve(false);
-      working = true;
-      say("");
-      stateChanged();
-      let answer = "";
-      return runCommand(line, true).then(function (text) {
-        answer = text.trim();
-        return read();
-      }).then(function () {
-        const said = answer.indexOf("rule: ") === 0;
-        say(said ? answer.slice(6) : "");
-        return !said;
-      }, function (e) {
-        say(e.message);
-        return false;
-      }).then(function (ok) {
-        working = false;
-        render();
-        return ok;
-      });
-    }
 
     function render() {
+      const data = ed.data;
       listEl.textContent = "";
       if (!data) { noteEl.textContent = ws === null ? "Not connected." : ""; stateChanged(); return; }
       const count = data.rules.length;
@@ -1817,7 +1931,7 @@
               h("td", { text: n }),
               h("td", null, when(r), r.covered_by ? h("span", { class: "why", text: "Never runs: rule " + r.covered_by + " comes first and matches the same." }) : null),
               h("td", { text: r.action.replace(/_/g, " ") + (r.scene !== undefined ? " " + r.scene : "") }),
-              h("td", { text: words(split(r.to, TARGETS)) }),
+              h("td", { text: partWords(splitText(r.to, TARGETS)) }),
               h("td", { class: "do" },
                 act("\u2191", "Move rule " + n + " up", function () { stopEditing(); run("rule move " + n + " " + (n - 1)); }, n === 1),
                 act("\u2193", "Move rule " + n + " down", function () { stopEditing(); run("rule move " + n + " " + (n + 1)); }, n === count),
@@ -1830,11 +1944,6 @@
     }
 
     // ── The form ───────────────────────────────────────────────────────────
-    function limit(input, max) {
-      input.hidden = max === undefined;
-      if (max !== undefined) input.max = max;
-      if (max !== undefined && input.value === "") input.value = "0";
-    }
     function text() {
       const source = byId(SOURCES, $("rule-source").value);
       const target = byId(TARGETS, $("rule-target").value);
@@ -1852,17 +1961,17 @@
       if (!actions) { $("rule-submit").disabled = true; return; }
       const source = byId(SOURCES, $("rule-source").value);
       const target = byId(TARGETS, $("rule-target").value);
-      limit($("rule-number"), source.number);
-      limit($("rule-target-number"), target.number);
+      limitNumber($("rule-number"), source.number);
+      limitNumber($("rule-target-number"), target.number);
       $("rule-instance-box").hidden = !source.instance;
       $("rule-type-box").hidden = !source.input;
       $("rule-scene-box").hidden = $("rule-action").value !== "scene";
       $("rule-line").textContent = line();
-      $("rule-submit").disabled = ws === null || working || !data || lineProblem(line()) !== "";
+      $("rule-submit").disabled = ed.off() || lineProblem(line()) !== "";
     }
     function fill(rule) {
-      const from = split(rule.from, SOURCES);
-      const to = split(rule.to, TARGETS);
+      const from = splitText(rule.from, SOURCES);
+      const to = splitText(rule.to, TARGETS);
       $("rule-source").value = from.kind.id;
       $("rule-number").value = from.number || "0";
       $("rule-instance").value = from.instance || "";
@@ -1899,25 +2008,199 @@
       if ($("rule-submit").disabled) return;
       run(line()).then(function (ok) { if (ok) { stopEditing(); render(); } });
     });
-    $("rule-cancel").addEventListener("click", function () { stopEditing(); say(""); render(); });
+    $("rule-cancel").addEventListener("click", function () { stopEditing(); ed.say(""); render(); });
     $("rules-save").addEventListener("click", function () { run("rule save"); });
     $("rules-revert").addEventListener("click", function () { stopEditing(); run("rule revert"); });
     $("rules-forget").addEventListener("click", function () { stopEditing(); run("rule forget"); });
 
     function show() {
-      if (ws === null || working) { render(); return; }
-      working = true;
-      const names = actions ? Promise.resolve() : runCommand("schema", true).then(function (t) {
-        actions = parseJsonReply(t).rule_actions;
-        const select = $("rule-action");
-        const wanted = select.value;
-        options(select, actions.map(function (a) { return { id: a, label: a.replace(/_/g, " ") }; }));
-        select.value = wanted || "toggle";
+      ed.show(actions ? null : function () {
+        return runCommand("schema", true).then(function (t) {
+          actions = parseJsonReply(t).rule_actions;
+          fillSelect($("rule-action"), actions.map(function (a) { return { id: a, label: a.replace(/_/g, " ") }; }));
+          $("rule-action").value = "toggle";
+        });
       });
-      names.then(read).then(function () { say(""); }, function (e) { say("Could not read the rules: " + e.message + "."); })
-        .then(function () { working = false; render(); });
-      render();
     }
+
+    return { show: show, stateChanged: stateChanged, addFor: addFor };
+  })();
+
+  // ── Lights ───────────────────────────────────────────────────────────────
+  /*
+   * The lights this device gives Home Assistant that are not in its YAML. As in
+   * Rules, the view is `export lights` and every button is `light` lines. The
+   * device makes its lights when it starts, so a saved list waits for a restart.
+   */
+  const Lights = (function () {
+    const listEl = $("lights-list");
+    const noteEl = $("lights-note");
+    let editing = null;         // the light being changed, or null for a new one
+    let nameNext = false;       // put the cursor in the name once the form is there
+    const ed = Editor({ view: "lights", verb: "light", list: "export lights", message: $("lights-message"),
+                        render: function () { render(); }, stateChanged: function () { stateChanged(); } });
+    fillSelect($("light-target"), TARGETS);
+
+    function value(id) { return $(id).value.trim(); }
+    function target() {
+      const kind = byId(TARGETS, value("light-target"));
+      return kind.id + (kind.number !== undefined ? value("light-number") : "");
+    }
+    /* The options as `light set` takes them, from the form or from a light. */
+    function optionsOf(l) {
+      return { to: l.to, min: String(l.min || "auto"), max: String(l.max || "auto"), curve: l.curve || "auto",
+               query: l.query || "none", groups: l.groups ? l.groups.join(",") : "none" };
+    }
+    function formOptions() {
+      const to = target();
+      return { to: to, min: value("light-min") || "auto", max: value("light-max") || "auto", curve: value("light-curve"),
+               query: value("light-query") === "" ? "none" : "a" + value("light-query"),
+               groups: to[0] === "a" ? value("light-groups").replace(/\s+/g, "") || "none" : "none" };
+    }
+    /*
+     * The lines that make the light what the form says. The options do not fit
+     * one line, and the device checks after each. A light on one address may
+     * have groups and another may not, so the groups go last when the light
+     * ends up on an address, and first when it leaves one.
+     */
+    function lines() {
+      const name = value("light-name").replace(/\s+/g, " ");
+      const want = formOptions();
+      const have = optionsOf(editing || { to: want.to });
+      const position = editing ? editing.position : (ed.data ? ed.data.lights.length + 1 : 0);
+      const set = function (keys) {
+        const changed = keys.filter(function (k) { return want[k] !== have[k]; });
+        return changed.length ? ["light set " + position + " " + changed.map(function (k) { return k + "=" + want[k]; }).join(" ")] : [];
+      };
+      const first = editing ? (editing.name !== name ? ["light name " + position + " " + name] : [])
+                            : ["light add " + want.to + " " + name];
+      const main = set(["to", "min", "max", "curve"]);
+      const rest = set(["query", "groups"]);
+      return first.concat(want.to[0] === "a" ? main.concat(rest) : rest.concat(main));
+    }
+    function problem() {
+      const name = value("light-name");
+      if (name === "") return " ";
+      if (name.split(/\s+/).length > 5) return "A name can have at most five words.";
+      return lines().map(lineProblem).filter(Boolean)[0] || "";
+    }
+
+    function stateChanged() {
+      if (ed.stale()) { show(); return; }
+      const off = ed.off();
+      $("lights-save").disabled = off || !ed.data.unsaved;
+      $("lights-revert").disabled = off || !ed.data.unsaved;
+      $("lights-restart").hidden = !ed.data || !ed.data.needs_restart || ed.data.unsaved;
+      $("lights-restart").disabled = off;
+      listEl.querySelectorAll("button").forEach(function (b) { b.disabled = off; });
+      preview();
+    }
+    function preview() {
+      const to = target();
+      limitNumber($("light-number"), byId(TARGETS, value("light-target")).number);
+      $("light-groups-box").hidden = to[0] !== "a";
+      $("light-rename").hidden = !editing || editing.name === value("light-name").replace(/\s+/g, " ");
+      const wrong = problem();
+      $("light-submit").disabled = ed.off() || wrong !== "";
+      $("light-submit").title = wrong.trim();
+    }
+
+    function render() {
+      const data = ed.data;
+      listEl.textContent = "";
+      $("light-form").hidden = !data;
+      if (!data) { noteEl.textContent = ws === null ? "Not connected." : ""; stateChanged(); return; }
+      noteEl.textContent = data.lights.length + " of " + data.max + " spare lights in use" +
+        (data.unsaved ? ", changed and not saved" : data.needs_restart ? ", saved. Home Assistant gets them after a restart" : "");
+      if (!data.lights.length && !data.yaml.length) {
+        listEl.append(h("p", { class: "muted", text: "No lights yet. Add one below, or from the Map." }));
+      } else {
+        listEl.append(h("table", null,
+          h("thead", null, h("tr", null, h("th", { text: "Name" }), h("th", { text: "Drives" }), h("th", { text: "" }), h("th", { text: "" }))),
+          h("tbody", null, data.lights.map(function (l) {
+            const o = optionsOf(l);
+            const extra = ["min", "max", "curve", "query", "groups"].filter(function (k) { return o[k] !== "auto" && o[k] !== "none"; })
+              .map(function (k) { return k + " " + o[k]; }).join(", ");
+            return h("tr", { class: (l.not_announced ? "never" : "") + (editing && editing.position === l.position ? " editing" : "") },
+              h("td", null, l.name, l.not_announced ? h("span", { class: "why", text: "Not in Home Assistant: " + l.not_announced + "." }) : null),
+              h("td", { text: partWords(splitText(l.to, TARGETS)) }),
+              h("td", { class: "muted", text: extra }),
+              h("td", { class: "do" },
+                h("button", { type: "button", text: "Change", "aria-label": "Change " + l.name, onclick: function () { edit(l); } }),
+                h("button", { type: "button", text: "Remove", "aria-label": "Remove " + l.name, onclick: function () { stopEditing(); ed.run(["light remove " + l.position]); } })));
+          }), data.yaml.map(function (y) {
+            return h("tr", { class: "never" }, h("td", { text: y.name }), h("td", { text: partWords(splitText(y.to, TARGETS)) }),
+              h("td", { text: "in the YAML" }), h("td", { text: "" }));
+          }))));
+      }
+      if (nameNext) {
+        nameNext = false;
+        $("light-form").scrollIntoView({ block: "nearest" });
+        $("light-name").focus();
+      }
+      stateChanged();
+    }
+
+    // ── The form ───────────────────────────────────────────────────────────
+    function fill(l) {
+      const to = splitText(l.to, TARGETS);
+      $("light-name").value = l.name || "";
+      $("light-target").value = to.kind.id;
+      $("light-number").value = to.number || "0";
+      $("light-min").value = l.min || "";
+      $("light-max").value = l.max || "";
+      $("light-curve").value = l.curve || "auto";
+      $("light-query").value = l.query ? l.query.slice(1) : "";
+      $("light-groups").value = l.groups ? l.groups.join(",") : "";
+      $("light-more").open = !!(l.min || l.max || l.curve || l.query);
+    }
+    function setEditing(l) {
+      editing = l;
+      $("light-title").textContent = l ? "Change " + l.name : "Add a light";
+      $("light-submit").textContent = l ? "Change" : "Add";
+      $("light-cancel").hidden = !l;
+    }
+    function stopEditing() { if (editing) { setEditing(null); fill({ to: "g0" }); } }
+    function edit(l) {
+      setEditing(l);
+      fill(l);
+      render();
+      $("light-form").scrollIntoView({ block: "nearest" });
+    }
+    /* From the Map: the form, set to one address or group. */
+    function addFor(to, groups) {
+      setEditing(null);
+      fill({ to: to, groups: groups && groups.length ? groups : null });
+      nameNext = true;
+      showView("lights");
+    }
+    $("light-form").addEventListener("input", preview);
+    $("light-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      if ($("light-submit").disabled) return;
+      const adding = !editing;
+      const before = ed.data.lights.length;
+      ed.run(lines()).then(function (ok) {
+        const added = adding && ed.data && ed.data.lights.length > before;
+        if (ok) { setEditing(null); fill({ to: "g0" }); }
+        // Added, and an option refused: what is left to do is a change to it.
+        else if (added) setEditing(ed.data.lights[ed.data.lights.length - 1]);
+        render();
+      });
+    });
+    $("light-cancel").addEventListener("click", function () { stopEditing(); ed.say(""); render(); });
+    $("lights-save").addEventListener("click", function () { stopEditing(); ed.run(["light save"]); });
+    $("lights-revert").addEventListener("click", function () { stopEditing(); ed.run(["light revert"]); });
+    $("lights-restart").addEventListener("click", function () {
+      ed.say("");
+      runCommand("restart", true).then(function (text) {
+        // Refused: the rules, say, are not saved.
+        if (text.indexOf("restarting") < 0) { restartUntil = 0; ed.say(text.trim().replace(/^restart: /, "")); }
+      }, function () { /* it went down before its prompt */ });
+    });
+    fill({ to: "g0" });
+
+    function show() { ed.show(null); }
 
     return { show: show, stateChanged: stateChanged, addFor: addFor };
   })();

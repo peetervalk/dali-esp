@@ -305,7 +305,8 @@ native-only, and why:
 | `capture` | Rolling buffer with a terminal-shaped export; the bus monitor covers the live view |
 | `scan`, `discover`, `inventory`, `export inventory`, `identify` | Exposed as buttons and text sensors instead |
 | `export config` | A whole config block; the scan's `yaml_result` sensor carries the group map the console can fit |
-| `rule`, `export rules` | The answer is the whole set, a line a rule |
+| `rule`, `export rules`, `light`, `export lights` | The answer is the whole list, a line each |
+| `restart` | ESPHome's restart button does it |
 | `commission unaddressed`, `commission devices` | No guarded workflow here; `special` refuses its primitives for the same reason |
 | `config <t> set-short-address-dtr0` | Re-addresses gear from one typed line, the same reason `special program-short` is refused |
 | `meminfo`, `instances`, `sensor poll` | Each walks a device and decides the next query from the last reply, which needs a blocking transport. Covered by the scan and the sensor platform |

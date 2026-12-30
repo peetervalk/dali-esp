@@ -46,6 +46,7 @@
 #include "dali_event.h"
 #include "dali_frame.h"
 #include "dali_input_device.h"
+#include "dali_lights.h"
 #include "dali_rules.h"
 #include "dali_scheduler.h"
 #include "dali_transport.h"
@@ -270,6 +271,30 @@ typedef struct {
     void (*rules_get)(void *ctx, DaliRuleSet *out, DaliRulesState *state);
     bool (*rules_apply)(void *ctx, const DaliRuleSet *set);
     bool (*rules_keep)(void *ctx, DaliRulesKeep what);
+    /*
+     * The lights set up on the device, for `light` and `export lights`.
+     *
+     * `lights_edit` returns the list being edited, which is the session's to
+     * change, and says where it stands. It returns NULL when the build has no
+     * spare lights to give out. Nothing the shell does to the list takes effect
+     * before it is saved and the device restarts, because an integration makes
+     * its entities once.
+     *
+     * `light_taken` says why a light cannot be given out although the list has
+     * room for it: an entity from the YAML has its name or its target. NULL when
+     * nothing is in its way. `light_yaml_at` lists the YAML's own lights, and
+     * returns false past the last.
+     *
+     * `lights_keep(DALI_LIGHTS_SAVE)` returns true only once the list is in
+     * flash. All four NULL on the native firmware, which has no entities.
+     */
+    DaliLightList *(*lights_edit)(void *ctx, DaliLightsState *state);
+    const char    *(*light_taken)(void *ctx, const DaliLightDef *def);
+    bool           (*light_yaml_at)(void *ctx, uint8_t index, DaliLightYaml *out);
+    bool           (*lights_keep)(void *ctx, DaliLightsKeep what);
+    /* Restart the device shortly after returning, so that the session's last
+     * words get out. NULL where the shell should not. */
+    void           (*restart)(void *ctx);
     void  *ctx;
 } DaliShellHooks;
 

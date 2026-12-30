@@ -42,6 +42,20 @@ Two things an upgrade can meet:
     against a client that breaks each rule of the exchange. The frame rules are
     **host-tested**.
 
+- **Lights can be set up on the device.** `spares: N` under a `light:` entry
+  reserves room for them, and the shell's `light` and the web page's **Lights**
+  view name them and say what they drive. The Map gains **Add to Home Assistant**
+  for a gear and for a group. A saved list is used from the next start.
+  - ESPHome makes its entities once, so an edit needs a restart, and no build.
+    `restart` does that from the shell, and the page connects again by itself.
+  - The YAML's lights are unchanged, and win over the device's where the two
+    clash.
+  - `export lights` prints the list as JSON, and `export config` includes the
+    lights as YAML.
+  - 352 B of static RAM a spare. A build without `spares:` has none of it.
+  - **Host-tested:** names, options, the list and its stored form.
+    **Unverified** on a bus or in Home Assistant: in QEMU, Home Assistant's
+    client library saw the lights, and commands to them went to their targets.
 - **Dispatch rules can be set on the device.** The shell gains `rule`, and the
   web page a **Rules** view: list, add, change, move and remove the rules that
   say what the device does when a switch, sensor or coupler speaks. An edit runs

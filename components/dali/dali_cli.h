@@ -229,6 +229,8 @@ typedef enum {
     DALI_CLI_CMD_BACKUP,
     DALI_CLI_CMD_RESTORE,
     DALI_CLI_CMD_RULE,
+    DALI_CLI_CMD_LIGHT,
+    DALI_CLI_CMD_RESTART,
     DALI_CLI_CMD_DEVINFO,
 
     /*
@@ -355,6 +357,9 @@ void dali_cli_report_resolve(const DaliCliOut          *out,
 bool dali_cli_parse_u32(const char *text, uint32_t max, uint32_t *out);
 bool dali_cli_parse_u8(const char *text, unsigned max, uint8_t *out);
 bool dali_cli_parse_target(const char *text, DaliTarget *out);
+/* The same spelling back: "a63", "g15" or "b". Any uint8_t address fits. */
+#define DALI_CLI_TARGET_TEXT_MAX 5u
+void dali_cli_format_target(DaliTarget target, char *buf, size_t cap);
 
 /*
  * Append the bytes of a bare hex token to a buffer, growing *len.

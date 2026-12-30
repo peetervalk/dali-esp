@@ -27,6 +27,7 @@ idf_component_register(
         "dali_dim_curve.c"
         "dali_dispatch.c"
         "dali_rules.c"
+        "dali_lights.c"
         "dali_group_map.c"
         "dali_cli.c"
         "dali_shell.c"

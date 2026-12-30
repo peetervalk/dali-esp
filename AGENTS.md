@@ -68,6 +68,8 @@ the control/protocol APIs.
 | `dali_mapping` | `components/dali` | Generic enough to stay; move to `main/` if the component is published separately |
 | `dali_dispatch` | `components/dali` | Headless dispatch engine; pure C, no ESPHome dependency |
 | `dali_rules` | `components/dali` | Dispatch rules as text, bytes and an ordered set, for `rule` and `export rules`; pure functions, host-tested. Its validity check mirrors `_validate_dispatch_entry()` in `__init__.py`: change both |
+| `dali_lights` | `components/dali` | Lights set up on the device: names, options, the list and its stored form, for `light` and `export lights`; pure functions, host-tested |
+| `dali_spare_lights` | `esphome/components/dali/light` | The `spares:` under a `light:` entry: gives stored lights to entities compiled in for them, before ESPHome looks at any. In a build only with `spares:` |
 | `headless_dispatch` rules | YAML, per site, or on the device | Installation-specific dispatch table; no source file. The YAML's come through schema and codegen in `esphome/components/dali/__init__.py` and `DaliComponent::add_dispatch_entry()`. A set saved with `rule save` replaces them whole |
 | `dali_shell` | `components/dali` | Every CLI verb, the blocking transport, and session caches; one implementation every front end runs |
 | `dali_web` | `components/dali` | HTTP and WebSocket parsing for a browser binding; pure functions, no socket, host-tested |

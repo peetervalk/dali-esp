@@ -253,8 +253,8 @@ static const DaliCliCommandSpec s_commands[] = {
     { DALI_CLI_CMD_SMOKE, "smoke", "<addr>", "short read/write/read-back check", 1u, 1u, NULL },
     { DALI_CLI_CMD_EVENTS, "events", "", "drain queued Part 103 events", 0u, 0u, NULL },
     { DALI_CLI_CMD_FIND, "find", "switches [seconds]", "map switches by listening for events", 1u, 2u, "switches" },
-    { DALI_CLI_CMD_EXPORT, "export", "inventory|config|rules", "inventory or dispatch rules as JSON, or the dali: YAML block for this device", 1u, 1u,
-      "inventory config rules" },
+    { DALI_CLI_CMD_EXPORT, "export", "inventory|config|rules|lights", "inventory, dispatch rules or lights as JSON, or the dali: YAML block for this device", 1u, 1u,
+      "inventory config rules lights" },
     { DALI_CLI_CMD_IDENTIFY, "identify", "<addr>", "blink one short-addressed lamp, then restore its level", 1u, 1u, NULL },
     { DALI_CLI_CMD_QUIESCENT, "quiescent", "on|off <addr|all>", "Part 103 quiescent mode: silence control-device events", 2u, 2u,
       "on off" },
@@ -264,6 +264,9 @@ static const DaliCliCommandSpec s_commands[] = {
       "plan apply groups instances" },
     { DALI_CLI_CMD_RULE, "rule", "list|add <rule>|set <n> <rule>|move <n> <to>|remove <n>|save|revert|forget", "what this device does when a switch, sensor or coupler speaks", 1u, 7u,
       "list add set move remove save revert forget" },
+    { DALI_CLI_CMD_LIGHT, "light", "list|add <aN|gN|b> <name>|set <n> <option>...|name <n> <name>|remove <n>|save|revert", "lights this device gives Home Assistant, set up here instead of in the YAML", 1u, 7u,
+      "list add set name remove save revert" },
+    { DALI_CLI_CMD_RESTART, "restart", "[now]", "restart the device; with anything unsaved, only when told now", 0u, 1u, "now" },
 };
 
 #define CLI_COMMAND_COUNT ((uint8_t)(sizeof(s_commands) / sizeof(s_commands[0])))
@@ -574,6 +577,16 @@ bool dali_cli_parse_target(const char *text, DaliTarget *out)
     }
     *out = (DaliTarget){ .type = DALI_ADDR_SHORT, .address = addr };
     return true;
+}
+
+void dali_cli_format_target(DaliTarget target, char *buf, size_t cap)
+{
+    if (target.type == DALI_ADDR_BROADCAST) {
+        snprintf(buf, cap, "b");
+    } else {
+        snprintf(buf, cap, "%c%u", target.type == DALI_ADDR_GROUP ? 'g' : 'a',
+                 (unsigned)target.address);
+    }
 }
 
 bool dali_cli_parse_short_addr(const char *text, uint8_t *out)

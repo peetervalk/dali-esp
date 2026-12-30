@@ -242,6 +242,12 @@ class DaliShellServer : public Component {
   static void rules_get_cb(void *ctx, DaliRuleSet *out, DaliRulesState *state);
   static bool rules_apply_cb(void *ctx, const DaliRuleSet *set);
   static bool rules_keep_cb(void *ctx, DaliRulesKeep what);
+  /* Lights set up on the device, when the build has spares for them. */
+  static DaliLightList *lights_edit_cb(void *ctx, DaliLightsState *state);
+  static const char *light_taken_cb(void *ctx, const DaliLightDef *def);
+  static bool light_yaml_at_cb(void *ctx, uint8_t index, DaliLightYaml *out);
+  static bool lights_keep_cb(void *ctx, DaliLightsKeep what);
+  static void restart_cb(void *ctx);
   static void config_applied_cb(void *ctx, DaliTarget target, DaliCommandId id,
                                 uint8_t param);
   static void short_address_moved_cb(void *ctx, uint8_t from, uint8_t to);

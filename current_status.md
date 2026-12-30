@@ -433,11 +433,13 @@ Protocol and state correctness come before broad new device support.
 
   | Behaviour | How |
   |---|---|
-  | `GET /` serves the page | `web/shell.html`, with `dali_commands.md` built in, gzipped into flash at codegen: about 47 kB. Nothing on it loads from elsewhere. Four views, and the command line under all of them |
+  | `GET /` serves the page | `web/shell.html`, with `dali_commands.md` built in, gzipped into flash at codegen: about 47 kB. Nothing on it loads from elsewhere. Five views, and the command line under all of them |
   | Terminal | A line in, the output streamed back, command history, trace lines set apart |
   | Help | Every verb from `schema`, with its arguments, summary and subcommands, and the named tables. What the session policy refuses is marked: `commission`, `reset`, and the specials `schema` flags as commissioning. **Use** puts a verb or name on the command line without running it. **Reference** opens the verb's section of `dali_commands.md` |
   | Map | From `export inventory`: a 64-cell grid for gear and one for control devices, shared addresses marked, a group matrix, and the switches seen. Selecting an address shows its record. Gear offers **Identify** and **Status**, a control device **Instances**. **Discover** runs `discover`. The map is this session's inventory, so a new session starts empty |
   | The page's own lines | `schema` and `export inventory` run as quiet lines: their output fills the views, not the terminal. They take their turn like any other line. Neither touches the bus |
+  | Lights | The device's own lights from `export lights`, and the YAML's beside them, with buttons to add, change and remove, and to save, undo and restart. Each is a `light` line. On the Map, a gear and a group have **Add to Home Assistant** |
+  | Restart | After `restart`, typed or pressed, the page keeps trying to connect for 90 s |
   | Rules | The dispatch rules from `export rules`, with buttons to add, change, move and remove, and to save, undo, or go back to the YAML's. Each is a `rule` line, and the device's refusal is shown as it gives it. A control device's instances on the Map have **Add a rule** |
   | `GET /ws` is the session | Each client text frame is one line, fed to the shell as typed. Output goes out as text frames, gathered as on TCP. The prompt is a frame of its own, `> `, which tells the page a command has finished. A byte above 0x7F in output is sent as `?`, so every frame is valid UTF-8 |
   | Only this device's own page connects | `Host` must be the address the connection reached, `<name>`, `<name>.local` or an `allowed_hosts` entry, on the web port. An upgrade's `Origin` must be `http://` plus that `Host`. Refusals name the sender at WARN. `dali_web_route()` decides |
@@ -462,6 +464,19 @@ Protocol and state correctness come before broad new device support.
     after any command that moves them.
   - A group or broadcast entity uses the union of its known members' windows.
   - YAML `min_level`, `max_level` and `dimming_curve` override what was read.
+- **Lights set up on the device.**
+  - `spares: N` under a `light:` entry compiles in N lights that belong to
+    nothing and are never announced. At each start, before ESPHome has looked at
+    any entity, the lights stored on the device are given to them. From then on
+    such a light is no different from the YAML's.
+  - The shell's `light` edits a list. `light save` stores it, and `restart` puts
+    it to use. `restart` refuses while lights or rules are unsaved.
+  - A light with the name or target of one of the YAML's is refused, and one that
+    comes to clash later is not announced, with an ERROR at boot. Names that
+    differ only in case or punctuation count as the same.
+  - The lights in the YAML and the spares are at most 32 together, which the YAML
+    is held to.
+  - Nothing is ever sent for a spare that is not in use.
 - **Group lights.**
   - A group entity polls one member, picked from membership read off the bus.
     No `query_address` is needed.

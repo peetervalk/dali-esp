@@ -147,6 +147,31 @@ the same tab, and within a few seconds connect with `tools/dali-shell`.
 closed when the page was left. Close that client and press Back: the page is
 `ready` again. Try a phone too: its browser keeps pages the same way.
 
+### Lights set up on the device
+
+`spares:`, `light` and the page's **Lights** view have run in QEMU only, against
+Home Assistant's client library and not Home Assistant; see `project_log.md`,
+2026-12-30. Use a node with one lamp to spare and `spares: 4` under a `light:`
+entry.
+
+1. Run `discover` from the Map, select the lamp, press **Add to Home Assistant**,
+   name it, and press **Add**, **Save** and **Restart to use them**. **Expected:**
+   the page says `restarting` and comes back by itself. Note how long it takes.
+   This is a software restart, which QEMU cannot do.
+2. **Expected in Home Assistant:** the light appears on the device's page under
+   that name, with no reload. Turn it on, dim it and turn it off: the lamp
+   follows, and so does the light when a wall switch changes the lamp.
+3. Rename it in Home Assistant and give it an area. Restart the device.
+   **Expected:** both stay.
+4. Rename it on the page instead, save and restart. Record what Home Assistant
+   does with the old light: gone, or left unavailable for the operator to delete.
+5. Remove it, save and restart. Record the same.
+6. Add a light with the same name to the YAML, without removing the device's.
+   **Expected:** the YAML's is in Home Assistant, the page shows the other as not
+   in Home Assistant and why, and the boot log has it as an error.
+7. Watch `Heap free (internal)` with `spares: 4` and with `spares: 16`, no light
+   set up. The static cost is 352 B a spare; the heap cost is not known.
+
 ### Dispatch rules set on the device
 
 `rule` and the page's **Rules** view have run in QEMU only, with events put into
@@ -1348,6 +1373,9 @@ wrong goes here.
   makes `!secret dali_shell_key` a new line in every installer's
   `secrets.yaml`, and closes the port `tools/dali-shell` uses.
 - **Say at the top of the release's section** that it needs ESPHome 2026.9.0.
+- **Decide whether `dali-starter.yaml` reserves lights with `spares:`.** It has
+  no `light:` entry today. With one, a new installation could be set up from the
+  page without a second build.
 
 ### Every release
 
@@ -1388,6 +1416,11 @@ wrong goes here.
   version stops building. `release-packaging.yml` builds the latest ESPHome only
   at a tag, and nothing builds the minimum but the release checklist. The two
   builds compile the same `components/dali` C with different toolchains.
+- **`configure_entity_()` is not ours.** Spare lights name themselves through it,
+  and it is protected and meant for generated code. `dali_spare_lights.h` says
+  what is relied on. A release that changes it fails `dali_test.yaml` at compile
+  time. One that keeps the signature and changes what it does would not: run the
+  *Lights set up on the device* steps 1 and 2 after moving the ESPHome pin.
 - **Consider ESPHome 2026.12 as the minimum at the next major tag.** It is the
   first on ESP-IDF 6.1.1, so the C would no longer have to compile on 5.5, and
   the second branch of `entity_name()` in `dali_component.h` could go. It came
@@ -1466,10 +1499,11 @@ proposed for TX, and compare decoded frames against a capture.
 **Direction, set by the operator on 2026-12-30:** the web page is where a
 device is configured. The terminal comes second, and the Home Assistant
 console, buttons and Target Address go, as *Removing the Home Assistant
-console and buttons* below already plans. The key on the shell and the dispatch
-rules are built; see Part 1, *The locked web shell* and *Dispatch rules set on
-the device*. No later step is approved yet; each is a software-stack change and
-waits for an explicit go-ahead.
+console and buttons* below already plans. The key on the shell, the dispatch
+rules and the lights are built; see Part 1, *The locked web shell*, *Dispatch
+rules set on the device* and *Lights set up on the device*. No later step is
+approved yet; each is a software-stack change and waits for an explicit
+go-ahead.
 
 This builds on *A browser GUI for the shell*, below. Its rule stands: the page
 is a client of shell verbs and implements none itself.
@@ -1478,7 +1512,7 @@ is a client of shell verbs and implements none itself.
 
 | Setting | Where it is set |
 |---|---|
-| Which DALI lights exist, their names, targets, level limits and curve | The page, on spare light entities |
+| Which DALI lights exist, their names, targets, level limits and curve | The page, on spare light entities. Built |
 | Dispatch rules | The page. Built |
 | Input sensors | The page, if spare sensors prove out; see *Not settled* |
 | Wi-Fi, API, OTA, `tx_pin`, `rx_pin`, `shell:`, how many spares | YAML |
@@ -1504,23 +1538,18 @@ is a client of shell verbs and implements none itself.
 - **`export config` stays the backup.** It reads live state, so it lists
   configured spares unchanged. ESPHome's `store_yaml` cannot see them.
 
-**Cost, measured:** 312 B of static RAM per spare light: 148 B of `LightState`,
-128 B of `DaliLightOutput`, and a 36 B record. Sixteen take about
-5 kB. One for every target (64 + 16 + 1) takes about 25 kB of the 34.5 kB that
-`dali_test.yaml` leaves free. `MAX_LIGHT_ENTITIES` is 32 today; see *P1 — Entity
-limits fail silently*.
-
-**The risk:** naming a spare calls `EntityBase::configure_entity_()`, which is
-protected and meant for generated code. A subclass of `LightState` reaches it,
-but an ESPHome release can change it without notice. CI builds the pin, and
-`release-packaging.yml` the latest, so a break shows at build time.
+**Cost, measured:** 352 B of static RAM per spare light: 148 B of `LightState`,
+116 B of `DaliLightOutput`, two 40 B records and two pointers. Sixteen take about
+5.6 kB. `MAX_LIGHT_ENTITIES` is 32, and the YAML refuses more lights and spares
+than that together; see *P1 — Entity limits fail silently*.
 
 ### Order of work
 
-1. Spare lights: shell verbs as `rule` has them, then the page, with **Add to
-   Home Assistant** on the Map.
-2. Spare sensors.
-3. Remove the Home Assistant scheme, at the major tag.
+1. Spare sensors.
+2. Remove the Home Assistant scheme, at the major tag.
+
+**The page's own order** can follow. Terminal is the first tab and the one that
+opens. With configuration on the page, Map, Lights and Rules come before it.
 
 **A rule from an event just seen** would save looking up event numbers: the
 Rules view listens, and offers what the switch sent. `find switches` already
@@ -1537,12 +1566,6 @@ would carry its own or gain a dependency.
 - **Spare sensors.** Unit and device class are indexes into tables made at
   build time. A fixed set of kinds (occupancy, lux, temperature, humidity)
   should work; not tried.
-- **Home Assistant's side of a removed light.** Only the client library was
-  used. Whether the old entity goes or stays unavailable needs a look.
-- **The restart itself.** Not tested: a software restart crashes this firmware
-  in QEMU, in ESP-IDF's interrupt setup, with or without an edit. The prototype
-  was power-cycled instead. Check a restart on a board.
-- **Heap per spare.**
 
 ## A browser GUI for the shell
 

@@ -2,6 +2,7 @@
 
 #include "esphome/core/component.h"
 #include "esphome/core/entity_base.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/preferences.h"
 #include "esphome/core/version.h"
 #include "../../../components/dali/dali_refresh_cursor.h"
@@ -10,6 +11,7 @@ extern "C" {
 #include "../../../components/dali/dali_frame.h"  // DaliError
 #include "../../../components/dali/dali_cli.h"    // DaliCliTokens
 #include "../../../components/dali/dali_discovery.h"
+#include "../../../components/dali/dali_lights.h"    // DaliLightList
 #include "../../../components/dali/dali_rules.h"     // DaliRuleSet
 #include "../../../components/dali/dali_snapshot.h"  // DALI_SNAPSHOT_BLOB_MAX
 }
@@ -153,6 +155,21 @@ class DaliBusSensor {
   virtual void     set_last_poll_ms(uint32_t ms) = 0;
   virtual void     mark_raw_value(uint16_t raw)  = 0;
   virtual void     apply_value()                 = 0;
+};
+
+/*
+ * Lights set up on the device, as the shell reaches them. DaliSpareLights
+ * implements this in light/, which is in a build only when a light is; without
+ * `spares:` there is none. DaliShellHooks in dali_shell.h says what each of these
+ * promises.
+ */
+class DaliLightStore {
+ public:
+  virtual ~DaliLightStore() = default;
+  virtual DaliLightList *lights_edit(DaliLightsState *state) = 0;
+  virtual const char    *light_taken(const DaliLightDef &def) = 0;
+  virtual bool           light_yaml_at(uint8_t index, DaliLightYaml *out) = 0;
+  virtual bool           lights_keep(DaliLightsKeep what) = 0;
 };
 
 class DaliComponent : public Component {
@@ -341,6 +358,15 @@ class DaliComponent : public Component {
   bool rules_apply(const DaliRuleSet *set);
   bool rules_keep(DaliRulesKeep what);
 
+  // ── Lights set up on the device ─────────────────────────────────────────
+  void set_light_store(DaliLightStore *store) { light_store_ = store; }
+  // Null in a build without spares.
+  DaliLightStore *light_store() const { return light_store_; }
+
+  // Restart the device from loop(), once the caller has had time to say so.
+  // Callable from any task.
+  void restart_soon() { restart_asked_ms_.store(millis() | 1u, std::memory_order_release); }
+
  protected:
   uint8_t tx_pin_{18};
   uint8_t rx_pin_{19};
@@ -421,6 +447,9 @@ class DaliComponent : public Component {
   ESPPreferenceObject group_pref_;
   // Address backup for `backup`/`restore`. Opaque blob owned by the shell.
   ESPPreferenceObject backup_pref_;
+  DaliLightStore *light_store_{nullptr};
+  // When restart_soon() was called; 0 when it has not been.
+  std::atomic<uint32_t> restart_asked_ms_{0};
   // The dispatch rules set on this device, if any.
   ESPPreferenceObject rules_pref_;
   // Take the YAML's rules as the running set, or the stored ones in their place.

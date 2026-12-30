@@ -1,6 +1,7 @@
 #include "dali_component.h"
 #include "dali_core_affinity.h"
 #include "dali_scan.h"
+#include "esphome/core/application.h"
 #include "esphome/core/log.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 
@@ -259,6 +260,10 @@ static bool              s_rules_unsaved = false;
 static std::atomic<bool> s_rules_swap{false};
 static std::atomic<bool> s_rules_write{false};
 static std::atomic<bool> s_rules_written_ok{false};
+
+/* Between `restart` answering and the restart: the answer has to cross the
+ * network, and the page to hear that the session is over. */
+static constexpr uint32_t RESTART_DELAY_MS = 500u;
 
 /* The DALI task comes round every millisecond, and loop() many times a second.
  * These are how long either may take before the shell stops waiting. */
@@ -1643,6 +1648,13 @@ void DaliComponent::loop()
     /* ── Persist an address backup staged by `backup save` on the shell task ── */
     if (s_address_backup_dirty_.exchange(false, std::memory_order_acq_rel))
         backup_pref_.save(&s_address_backup);
+
+    /* ── Restart for the shell's `restart` ── */
+    const uint32_t restart_asked = restart_asked_ms_.load(std::memory_order_acquire);
+    if (restart_asked != 0u && millis() - restart_asked >= RESTART_DELAY_MS) {
+        ESP_LOGI(TAG, "restarting, as asked in the shell");
+        App.safe_reboot();
+    }
 
     /* ── Store dispatch rules for `rule save` and `rule forget` ── */
     if (s_rules_write.load(std::memory_order_acquire)) {

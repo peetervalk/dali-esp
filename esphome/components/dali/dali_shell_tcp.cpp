@@ -471,6 +471,33 @@ bool DaliShellServer::rules_keep_cb(void *ctx, DaliRulesKeep what)
     return static_cast<DaliShellServer *>(ctx)->parent_->rules_keep(what);
 }
 
+/* The shell asks for the list first, and goes no further when there is none. */
+DaliLightList *DaliShellServer::lights_edit_cb(void *ctx, DaliLightsState *state)
+{
+    DaliLightStore *store = static_cast<DaliShellServer *>(ctx)->parent_->light_store();
+    return store != nullptr ? store->lights_edit(state) : nullptr;
+}
+
+const char *DaliShellServer::light_taken_cb(void *ctx, const DaliLightDef *def)
+{
+    return static_cast<DaliShellServer *>(ctx)->parent_->light_store()->light_taken(*def);
+}
+
+bool DaliShellServer::light_yaml_at_cb(void *ctx, uint8_t index, DaliLightYaml *out)
+{
+    return static_cast<DaliShellServer *>(ctx)->parent_->light_store()->light_yaml_at(index, out);
+}
+
+bool DaliShellServer::lights_keep_cb(void *ctx, DaliLightsKeep what)
+{
+    return static_cast<DaliShellServer *>(ctx)->parent_->light_store()->lights_keep(what);
+}
+
+void DaliShellServer::restart_cb(void *ctx)
+{
+    static_cast<DaliShellServer *>(ctx)->parent_->restart_soon();
+}
+
 /*
  * `export config`. The `shell:` sub-block is this object's own configuration,
  * so it is filled in here rather than looked up: DaliComponent has no
@@ -782,6 +809,11 @@ bool DaliShellServer::begin_session(int fd, ClientKind kind)
     session.hooks.rules_get = rules_get_cb;
     session.hooks.rules_apply = rules_apply_cb;
     session.hooks.rules_keep = rules_keep_cb;
+    session.hooks.lights_edit = lights_edit_cb;
+    session.hooks.light_taken = light_taken_cb;
+    session.hooks.light_yaml_at = light_yaml_at_cb;
+    session.hooks.lights_keep = lights_keep_cb;
+    session.hooks.restart = restart_cb;
     session.hooks.ctx = this;
     session.policy = allow_commissioning_ ? DALI_SHELL_ALLOW_ALL : DALI_SHELL_ALLOW_RESET;
     session.aborted = aborted_cb;

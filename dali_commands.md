@@ -154,7 +154,8 @@ named form.
 | `scan` `discover` `inventory` `export` `identify` | yes | no — buttons and text sensors instead |
 | `commission` `instances` `sensor poll` `smoke` | yes | no |
 | `backup` `restore` (incl. `restore groups`) | yes | no — all answer in a block of lines |
-| `rule` | yes | no — it edits a set and prints it |
+| `rule` `light` | yes | no — each edits a list and prints it |
+| `restart` | yes | no — ESPHome has a restart button for that |
 | `events` `find switches` | yes | no |
 | `help` `list` `schema` `query-list` `special-list` `config-list` | yes | no |
 | `stats` `bus check` `capture` `trace` `read` `rxdebug` `reset` | yes | no |
@@ -1087,7 +1088,8 @@ discover                                # short addresses, device types, groups
 inventory                               # reprint the last discover, no bus traffic
 export inventory                        # the same result as JSON
 export config                           # discovered devices as a YAML dali: block
-export rules                            # dispatch rules as JSON; see "Dispatch rules"
+export rules                            # dispatch rules as JSON; see "Dispatch Rules"
+export lights                           # lights as JSON; see "Lights Set Up On The Device"
 identify <addr>                         # blink one fixture, then restore its level
 find switches [seconds]                 # listen for events and map switches
 events                                  # drain queued Part 103 events
@@ -1604,6 +1606,69 @@ rule add none scene=4 a7
   <addr>` shows it.
 - `allow_commissioning` does not apply. A rule sends nothing `level` and `scene`
   could not.
+
+## Lights Set Up On The Device
+
+Lights this device gives Home Assistant that are not in its YAML. Shell only.
+
+```text
+light list                              # the device's lights, then the YAML's
+light add <aN|gN|b> <name>              # add one, for an address, a group or all gear
+light set <n> <option>...               # change what light n drives, or its options
+light name <n> <name>
+light remove <n>
+light save                              # keep the list; the next start uses it
+light revert                            # go back to what was last saved
+export lights                           # the same as JSON
+```
+
+The YAML reserves room for them, once:
+
+```yaml
+light:
+  - platform: dali
+    dali_id: dali_bus
+    spares: 16        # up to 32, the YAML's own DALI lights included
+```
+
+```text
+light add g1 Kitchen
+light add a12 Hall lamp
+light set 2 min=20 curve=linear groups=1,4
+light save
+restart
+```
+
+| Option | Value | Same as in the YAML |
+|---|---|---|
+| `to=` | `aN`, `gN`, `b` | `target_type`, `target_address` |
+| `min=` `max=` | `1`–`254`, `auto` | `min_level`, `max_level` |
+| `curve=` | `auto`, `standard`, `linear` | `dimming_curve` |
+| `query=` | `aN`, `none` | `query_address` |
+| `groups=` | `0,2,5`, `none` | `member_groups`; only for a light on one address |
+
+- **They change at a restart.** ESPHome makes its entities once, when the device
+  starts. An edit changes the list, `light save` stores it, and `restart` puts it
+  to use.
+- **Rename in Home Assistant, not here.** Home Assistant knows a light by the
+  name the device gives it. `light name` makes it a new light there, with none of
+  the old one's history, area or automations.
+- **A name is 1–31 characters of plain ASCII,** at most five words, without `/`,
+  `"` or `\`. Home Assistant can show any name it is told to.
+- **No two lights share a name or a target,** the YAML's included. Names that
+  differ only in case or punctuation count as the same.
+- **The YAML wins.** If it gains a light with the name or target of one set up
+  here, the device's is not announced. `light list` and the boot log say so.
+- **Fewer spares than lights** leaves the last ones out. They come back when
+  `spares:` is raised again, unless the shorter list was saved meanwhile.
+- **`export config` prints them** as ordinary `light:` entries, so they can be
+  moved into the YAML. Under the same name, Home Assistant sees the same light.
+  Remove it here once the YAML has it.
+
+```text
+restart                                 # refuses while rules or lights are unsaved
+restart now                             # restart anyway, and lose them
+```
 
 ## Diagnostics
 

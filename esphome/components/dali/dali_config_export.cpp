@@ -780,18 +780,36 @@ void DaliComponent::export_config_yaml(const DaliCliOut *out,
     /* ── light: ──────────────────────────────────────────────────────────── */
 
     uint8_t light_count = dali_registry_light_count();
-    if (light_count > 0u) {
+    DaliLightsState lights_state{};
+    const DaliLightList *spares =
+        light_store_ != nullptr ? light_store_->lights_edit(&lights_state) : nullptr;
+    const bool has_lights = light_count > 0u || spares != nullptr;
+    if (has_lights) {
         dali_cli_write(out, "\r\nlight:\r\n");
+        /* The YAML's lights come first in the table, then the device's own. */
+        bool said = false;
         for (uint8_t i = 0u; i < light_count; i++) {
             const DaliBusLight *light = dali_registry_light_at(i);
             if (light == nullptr) continue;
+            DaliLightYaml in_yaml;
+            if (light_store_ != nullptr && !said && !light_store_->light_yaml_at(i, &in_yaml)) {
+                said = true;
+                dali_cli_write(out,
+                               "  # Set up on this device, not in the YAML. In the YAML, one of\r\n"
+                               "  # these takes the place of the device's, which is then not\r\n"
+                               "  # announced; remove it there with `light remove`.\r\n");
+            }
             DaliLightConfig cfg{};
             light->describe_config(&cfg);
             emit_light_entity(out, &cfg);
         }
+        if (spares != nullptr) {
+            dali_cli_write(out, "  - platform: dali\r\n");
+            dali_cli_printf(out, "    spares: %u\r\n", (unsigned) spares->max);
+        }
     }
     if (inventory != nullptr) {
-        emit_discovered_lights(out, inventory, light_count > 0u);
+        emit_discovered_lights(out, inventory, has_lights);
     }
 
     /* ── sensor: ─────────────────────────────────────────────────────────── */

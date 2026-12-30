@@ -5294,16 +5294,18 @@ static void cmd_export_rules(void)
     }
 }
 
-/* A position as the operator counts it, from 1; *out counts from 0. */
-static bool shell_rule_position(const char *text, uint8_t limit, uint8_t *out)
+/* A position as the operator counts it, from 1; *out counts from 0. `what` is
+ * the verb, which names what is counted. */
+static bool shell_position(const char *what, const char *text, uint8_t limit, uint8_t *out)
 {
     uint8_t n;
     if (limit == 0u) {
-        shell_printf("rule: there are no rules\r\n");
+        shell_printf("%s: there are no %ss\r\n", what, what);
         return false;
     }
     if (!dali_cli_parse_u8(text, limit, &n) || n == 0u) {
-        shell_printf("rule: '%s' is not a rule here; they are 1-%u\r\n", text, (unsigned)limit);
+        shell_printf("%s: '%s' is not a %s here; they are 1-%u\r\n", what, text, what,
+                     (unsigned)limit);
         return false;
     }
     *out = (uint8_t)(n - 1u);
@@ -5397,7 +5399,7 @@ static void cmd_rule(const DaliCliTokens *t)
             return;
         }
     } else {
-        if (!shell_rule_position(t->tok[2], set.count, &at)) {
+        if (!shell_position("rule", t->tok[2], set.count, &at)) {
             return;
         }
         if (strcmp(op, "set") == 0) {
@@ -5406,7 +5408,7 @@ static void cmd_rule(const DaliCliTokens *t)
             }
             dali_rules_replace(&set, at, &rule);
         } else if (strcmp(op, "move") == 0) {
-            if (!shell_rule_position(t->tok[3], set.count, &to)) {
+            if (!shell_position("rule", t->tok[3], set.count, &to)) {
                 return;
             }
             dali_rules_move(&set, at, to);
@@ -5423,6 +5425,168 @@ static void cmd_rule(const DaliCliTokens *t)
     dali_rules_print(&s_out, &set, &state);
 }
 
+/* NULL, having said so, when this build gives out no lights. */
+static DaliLightList *shell_lights(const char *verb, DaliLightsState *state)
+{
+    const DaliShellHooks *hooks = &s_session.hooks;
+    if (hooks->lights_edit == NULL || hooks->light_taken == NULL || hooks->lights_keep == NULL) {
+        shell_printf("%s: this firmware has no lights to give out\r\n", verb);
+        return NULL;
+    }
+    DaliLightList *list = hooks->lights_edit(hooks->ctx, state);
+    if (list == NULL) {
+        shell_printf("%s: no spare lights in this build; the YAML reserves them, with "
+                     "'spares:' under a 'light:' entry\r\n", verb);
+    }
+    return list;
+}
+
+static void cmd_export_lights(void)
+{
+    DaliLightsState state;
+    const DaliLightList *list = shell_lights("export lights", &state);
+    if (list != NULL) {
+        dali_lights_print_json(&s_out, list, &state, s_session.hooks.light_yaml_at,
+                               s_session.hooks.light_taken, s_session.hooks.ctx);
+    }
+}
+
+/*
+ * `light`: set up the lights this device gives Home Assistant, without a build.
+ *
+ * Edits change a list and nothing else. `light save` stores it, and the next
+ * start gives each light on it to one of the spares the YAML reserved: ESPHome
+ * makes its entities once, before Home Assistant can ask for them.
+ */
+static void cmd_light(const DaliCliTokens *t)
+{
+    const DaliCliCommandSpec *usage = dali_cli_command_for_id(DALI_CLI_CMD_LIGHT);
+    const DaliShellHooks *hooks = &s_session.hooks;
+    const char *op = t->tok[1];
+#define OP(name) (strcmp(op, name) == 0)
+    const uint8_t least = OP("add") || OP("set") || OP("name") ? 4u : OP("remove") ? 3u : 2u;
+    const bool open_ended = least == 4u;
+    if (!dali_cli_has_subcommand(usage, op) || t->count < least ||
+        (!open_ended && t->count != least)) {
+        dali_cli_print_usage(&s_out, usage);
+        return;
+    }
+
+    DaliLightsState state;
+    DaliLightList *list = shell_lights("light", &state);
+    if (list == NULL) {
+        return;
+    }
+
+    if (OP("save") || OP("revert")) {
+        bool save = OP("save");
+        if (!state.unsaved) {
+            shell_printf("light: nothing to %s\r\n", op);
+        } else if (!hooks->lights_keep(hooks->ctx, save ? DALI_LIGHTS_SAVE : DALI_LIGHTS_REVERT)) {
+            shell_printf("light: %s\r\n", save ? "not saved; the flash did not take them"
+                                               : "revert failed");
+        } else if (save) {
+            (void)hooks->lights_edit(hooks->ctx, &state);
+            shell_printf("light: %u saved%s\r\n", (unsigned)list->count,
+                         state.needs_restart ? "; 'restart' puts them to use" : "");
+        } else {
+            (void)hooks->lights_edit(hooks->ctx, &state);
+            dali_lights_print(&s_out, list, &state, hooks->light_yaml_at,
+                              hooks->light_taken, hooks->ctx);
+        }
+        return;
+    }
+
+    if (!OP("list")) {
+        uint8_t at = list->count;
+        if (!OP("add") && !shell_position("light", t->tok[2], list->count, &at)) {
+            return;
+        }
+        if (OP("remove")) {
+            dali_lights_remove(list, at);
+        } else {
+            const char *why = NULL;
+            DaliLightDef def;
+            if (OP("add")) {
+                DaliTarget target;
+                if (!dali_cli_parse_target(t->tok[2], &target)) {
+                    shell_printf("light: '%s': a light drives aN, gN or b\r\n", t->tok[2]);
+                    return;
+                }
+                def = dali_light_def_for(target);
+            } else {
+                def = list->def[at];
+            }
+            if (OP("set")) {
+                for (uint8_t i = 3u; i < t->count; i++) {
+                    if (!dali_light_set_option(&def, t->tok[i], &why)) {
+                        shell_printf("light: '%s': %s\r\n", t->tok[i], why);
+                        return;
+                    }
+                }
+            } else if (!dali_light_name_from(t, 3u, def.name, &why)) {
+                shell_printf("light: %s\r\n", why);
+                return;
+            }
+
+            const DaliLightDef *other = NULL;
+            why = dali_lights_refuse(list, at, &def, &other);
+            if (why != NULL) {
+                shell_printf("light: %s%s%s\r\n", why, other != NULL ? ": " : "",
+                             other != NULL ? other->name : "");
+                return;
+            }
+            why = hooks->light_taken(hooks->ctx, &def);
+            if (why != NULL) {
+                shell_printf("light: %s\r\n", why);
+                return;
+            }
+            dali_lights_put(list, at, &def);
+        }
+        (void)hooks->lights_edit(hooks->ctx, &state);
+    }
+    dali_lights_print(&s_out, list, &state, hooks->light_yaml_at,
+                      hooks->light_taken, hooks->ctx);
+#undef OP
+}
+
+/* `restart`: the way a saved light is put to use. An edit that was never saved
+ * would be gone after it, so it asks to be told twice. */
+static void cmd_restart(const DaliCliTokens *t)
+{
+    const DaliShellHooks *hooks = &s_session.hooks;
+    const DaliCliCommandSpec *usage = dali_cli_command_for_id(DALI_CLI_CMD_RESTART);
+    if (t->count > 1u && !dali_cli_has_subcommand(usage, t->tok[1])) {
+        dali_cli_print_usage(&s_out, usage);
+        return;
+    }
+    if (hooks->restart == NULL) {
+        shell_printf("restart: not from this shell\r\n");
+        return;
+    }
+    if (t->count == 1u) {
+        DaliRuleSet     set;
+        DaliRulesState  rules = { 0 };
+        DaliLightsState lights = { 0 };
+        if (hooks->rules_get != NULL) {
+            hooks->rules_get(hooks->ctx, &set, &rules);
+        }
+        if (hooks->lights_edit != NULL) {
+            (void)hooks->lights_edit(hooks->ctx, &lights);
+        }
+        if (rules.unsaved || lights.unsaved) {
+            shell_printf("restart: the %s changed and not saved; save them, or lose them with "
+                         "'restart now'\r\n",
+                         rules.unsaved && lights.unsaved ? "rules and the lights are"
+                         : rules.unsaved                 ? "rules are"
+                                                         : "lights are");
+            return;
+        }
+    }
+    shell_printf("restart: restarting\r\n");
+    hooks->restart(hooks->ctx);
+}
+
 static void cmd_export(const DaliCliTokens *t)
 {
     if (!dali_cli_has_subcommand(dali_cli_command_for_id(DALI_CLI_CMD_EXPORT),
@@ -5435,6 +5599,8 @@ static void cmd_export(const DaliCliTokens *t)
         cmd_export_config();
     } else if (strcmp(t->tok[1], "rules") == 0) {
         cmd_export_rules();
+    } else if (strcmp(t->tok[1], "lights") == 0) {
+        cmd_export_lights();
     } else {
         cmd_export_inventory();
     }
@@ -8055,6 +8221,8 @@ static void shell_execute(DaliCliCommandId id, const DaliCliTokens *t)
         case DALI_CLI_CMD_QUIESCENT:    cmd_quiescent(t); break;
         case DALI_CLI_CMD_BACKUP:       cmd_backup(t); break;
         case DALI_CLI_CMD_RULE:         cmd_rule(t); break;
+        case DALI_CLI_CMD_LIGHT:        cmd_light(t); break;
+        case DALI_CLI_CMD_RESTART:      cmd_restart(t); break;
         case DALI_CLI_CMD_RESTORE:      cmd_restore(t); break;
         case DALI_CLI_CMD_DEVINFO:      cmd_devinfo(t); break;
 
@@ -8207,7 +8375,7 @@ void dali_shell_dispatch(const char *line)
         !shell_policy_allows(DALI_SHELL_ALLOW_COMMISSION, spec->name)) {
         return;
     }
-    if (spec->id == DALI_CLI_CMD_RESET &&
+    if ((spec->id == DALI_CLI_CMD_RESET || spec->id == DALI_CLI_CMD_RESTART) &&
         !shell_policy_allows(DALI_SHELL_ALLOW_RESET, spec->name)) {
         return;
     }

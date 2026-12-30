@@ -237,6 +237,9 @@ void DaliLightOutput::write_state(light::LightState *state) {
   clear_unused_color_fields_(state->remote_values);
   clear_unused_color_fields_(state->current_values);
 
+  /* A spare that is nothing yet has no bus and no target of its own. */
+  if (comp_ == nullptr) return;
+
   const auto &target = state->remote_values;
   float brightness = target.get_state() * target.get_brightness();
   /* Any non-zero brightness is on. The dimmest arc power level still emits

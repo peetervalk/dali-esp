@@ -36,6 +36,54 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-30 (lights set up on the device, on top of `37327bd`)
+
+`spares:`, the `light` and `restart` verbs, `export lights`, and the page's
+**Lights** view. **Nothing here touched a device, a bus or Home Assistant.** QEMU
+as in the entries below, with `aioesphomeapi`, the client library Home Assistant
+uses, over the encrypted API. The emulator was told to stop when the firmware
+restarts itself and then started again, because it cannot restart in place.
+
+- **Host suites: 37/37,** `test_lights` new with 13 cases.
+- **End to end, 15 checks.**
+  - Spares in no use are never listed to a client, and nothing is ever sent to
+    address 0, which is what an unset target would be.
+  - Added lights were listed after `restart` under their own names, with the
+    color modes of the YAML's light and a key each.
+  - The same three commands to the YAML's light, one for a group and one for an
+    address each went to its own target, with the same levels. A coupler's frame
+    to the group moved the group light's state.
+  - Doubles by name or target, in the list or against the YAML, were refused by
+    name.
+  - Rename, remove, revert, save and a power cycle each left exactly the lights
+    they should.
+  - Another firmware over the same flash, whose YAML had gained a `Kitchen` and
+    had one spare: only the YAML's `Kitchen` was listed, the log and `light list`
+    said why, and going back to the first firmware brought every light back.
+  - An export with device lights in it validates.
+- **The page, 12 checks on a locked shell:** every option, both ways round the
+  order the device checks them in, a light that is added while an option of it is
+  refused, saving, restarting and coming back by itself, and starting from the Map
+  for a gear and for a group, with a gear put into the page's copy of the
+  inventory. The suites of the entries below passed again.
+- **On ESPHome 2026.9.0, 13 of those checks,** all but the two that need the
+  other firmware. That release derives an entity's key from the name in another
+  way, and the lights had other keys, as the YAML's did. `dali_test.yaml` compiles
+  there too.
+- **A light keeps its key when it moves into the YAML.** On both releases the key
+  worked out on the device was the one ESPHome's own build gives an entity of that
+  name.
+- **Builds.** All three local configs on ESPHome 2026.12.1, and the native
+  firmware on ESP-IDF 6.1.1. `dali_test.yaml` links at 148,727 B of static RAM,
+  1,536 B more, with four spares in it. A spare takes 352 B.
+
+Not covered:
+
+- Home Assistant itself, and above all what it does with a light that is renamed
+  or removed on the device.
+- A software restart on a chip, and how long the page waits for one over Wi-Fi.
+- The heap a spare costs.
+
 ### Verified locally on 2026-12-30 (dispatch rules set on the device, on top of `242a7ec`)
 
 The `rule` verb, `export rules`, the page's **Rules** view, and `dali_rules.c`

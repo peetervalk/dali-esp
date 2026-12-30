@@ -22,7 +22,7 @@
 #   dali:      every optional text sensor, group-state polling, the diagnostic
 #              shell, and headless_dispatch across both frame kinds
 #   light:     short / group / broadcast targets, member_groups, the level
-#              clamps, and each dimming curve
+#              clamps, each dimming curve, and spares
 #   number:    the target-address selector
 #   button:    all eight button types
 #   text:      the command console
@@ -175,6 +175,11 @@ light:
     dali_id: dali_bus
     name: "Test Broadcast"
     target_type: broadcast
+
+  # Room for lights set up on the device: DaliSpareLights and its entities.
+  - platform: dali
+    dali_id: dali_bus
+    spares: 4
 
 # ── Target address selector ───────────────────────────────────────────────────
 number:
