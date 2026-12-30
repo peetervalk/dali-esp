@@ -228,6 +228,7 @@ typedef enum {
     DALI_CLI_CMD_QUIESCENT,
     DALI_CLI_CMD_BACKUP,
     DALI_CLI_CMD_RESTORE,
+    DALI_CLI_CMD_RULE,
     DALI_CLI_CMD_DEVINFO,
 
     /*
@@ -290,7 +291,8 @@ void dali_cli_print_json_address_list(const DaliCliOut *out,
  * `schema`: every verb and every named command table as JSON, then the session
  * policy a client should grey out against. Each `special` entry also says
  * whether dali_cli_special_is_commissioning() marks it, which is what the
- * commissioning policy refuses. Written in chunks of DALI_CLI_FORMAT_MAX - 1
+ * commissioning policy refuses. `rule_actions` names what a dispatch rule can
+ * do, for a page that offers them. Written in chunks of DALI_CLI_FORMAT_MAX - 1
  * bytes and a shorter last one, never a write per character: on a socket each
  * write can become a TCP segment.
  */

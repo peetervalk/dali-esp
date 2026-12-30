@@ -147,6 +147,30 @@ the same tab, and within a few seconds connect with `tools/dali-shell`.
 closed when the page was left. Close that client and press Back: the page is
 `ready` again. Try a phone too: its browser keeps pages the same way.
 
+### Dispatch rules set on the device
+
+`rule` and the page's **Rules** view have run in QEMU only, with events put into
+the queue by hand; see `project_log.md`, 2026-12-30. Use a node with a wall
+switch or a Steinel, and a lamp nobody minds. Keep its `headless_dispatch:`
+rules as they are in the YAML.
+
+1. Open **Rules**. **Expected:** the YAML's rules, `from the YAML`, in order.
+2. Press **Discover** on the Map, select a control device, and press **Add a
+   rule** beside an instance. Give it an event the device sends, `toggle`, and
+   the spare lamp's address. Press **Add**.
+3. Use the switch, or walk past the sensor. **Expected:** the lamp follows from
+   the first event, with no restart, and the note says the rules are not saved.
+4. Restart the node with the ESPHome restart button. **Expected:** the rule is
+   gone, and the YAML's run.
+5. Add it again, press **Save**, and restart. **Expected:** it is there and
+   works, and the boot log has a WARN that the device's rules run in place of
+   the YAML's. This is also the first software restart after a save on a real
+   chip: QEMU crashes on one, and was power-cycled instead.
+6. Watch `Missed replies` or `stats` across a **Save**. A flash write masks RX
+   edges, so one lost reply is expected and more is not.
+7. Press **Use the YAML's rules**. **Expected:** the switch does what it did in
+   step 1, at once and after a restart.
+
 ### The locked web shell
 
 `shell: encryption:` has run in QEMU only; see `project_log.md`, 2026-12-30. No
@@ -1442,9 +1466,10 @@ proposed for TX, and compare decoded frames against a capture.
 **Direction, set by the operator on 2026-12-30:** the web page is where a
 device is configured. The terminal comes second, and the Home Assistant
 console, buttons and Target Address go, as *Removing the Home Assistant
-console and buttons* below already plans. The key on the shell is built; see
-Part 1, *The locked web shell*. No later step is approved yet; each is a
-software-stack change and waits for an explicit go-ahead.
+console and buttons* below already plans. The key on the shell and the dispatch
+rules are built; see Part 1, *The locked web shell* and *Dispatch rules set on
+the device*. No later step is approved yet; each is a software-stack change and
+waits for an explicit go-ahead.
 
 This builds on *A browser GUI for the shell*, below. Its rule stands: the page
 is a client of shell verbs and implements none itself.
@@ -1454,7 +1479,7 @@ is a client of shell verbs and implements none itself.
 | Setting | Where it is set |
 |---|---|
 | Which DALI lights exist, their names, targets, level limits and curve | The page, on spare light entities |
-| Dispatch rules | The page |
+| Dispatch rules | The page. Built |
 | Input sensors | The page, if spare sensors prove out; see *Not settled* |
 | Wi-Fi, API, OTA, `tx_pin`, `rx_pin`, `shell:`, how many spares | YAML |
 
@@ -1462,11 +1487,15 @@ is a client of shell verbs and implements none itself.
   spare is compiled in hidden, and is given a name and a target from flash at
   boot. The prototype did this on ESPHome 2026.12.1 in QEMU; see
   `project_log.md`, 2026-12-30.
-- **A change is saved, then applied by a restart.** ESPHome decides an entity's
-  visibility once per boot, and the light, sensor and dispatch tables are read
-  without a lock because nothing changes them after `setup()`. One save per
-  restart also keeps NVS commits rare; see *P0 — The RX edge interrupt is not
-  IRAM-safe*.
+- **A light is saved, then applied by a restart.** ESPHome decides an entity's
+  visibility once per boot, and the light and sensor tables are read without a
+  lock because nothing changes them after `setup()`. One save per restart also
+  keeps NVS commits rare; see *P0 — The RX edge interrupt is not IRAM-safe*.
+  Dispatch rules need no restart: the DALI task takes a new set between two
+  events.
+- **One owner at a time.** The device's rules replace the YAML's whole, and
+  `rule forget` goes back. Lights cannot work so, because a YAML light is an
+  entity already; see *YAML entities keep working*.
 - **A name is fixed when the light is added.** ESPHome derives the entity's key
   from its name, so renaming it on the device makes a new entity in Home
   Assistant. Rename it in Home Assistant instead, and have the page say so.
@@ -1488,10 +1517,15 @@ but an ESPHome release can change it without notice. CI builds the pin, and
 
 ### Order of work
 
-1. Dispatch rules: shell verbs to list, add, remove and save, then the page.
-2. Spare lights: the same, with **Add to Home Assistant** on the Map.
-3. Spare sensors.
-4. Remove the Home Assistant scheme, at the major tag.
+1. Spare lights: shell verbs as `rule` has them, then the page, with **Add to
+   Home Assistant** on the Map.
+2. Spare sensors.
+3. Remove the Home Assistant scheme, at the major tag.
+
+**A rule from an event just seen** would save looking up event numbers: the
+Rules view listens, and offers what the switch sent. `find switches` already
+collects most of it. DT301's event names are in `dali_event.h`, and could reach
+the page through `schema`.
 
 **A terminal for a locked shell** can come at any point. `tools/dali-shell`
 would speak WebSocket and the handshake to the web port. It uses only the

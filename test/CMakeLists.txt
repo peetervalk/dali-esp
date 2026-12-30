@@ -59,6 +59,7 @@ set(DALI_INC
 # host form.
 set(DALI_CLI_SRC
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/dali/dali_cli.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../components/dali/dali_rules.c
 )
 
 set(DALI_CLI_INC
@@ -122,6 +123,7 @@ add_dali_test(test_dispatch   test_dispatch.c)
 add_dali_test(test_group_map  test_group_map.c)
 add_dali_test(test_dim_curve  test_dim_curve.c)
 add_dali_cli_test(test_cli    test_cli.c)
+add_dali_cli_test(test_rules  test_rules.c)
 
 # The browser front end's portable half. It depends on nothing else in the
 # stack, so its suite links it alone.

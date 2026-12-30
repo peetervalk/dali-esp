@@ -456,6 +456,21 @@ bool DaliShellServer::snapshot_load_cb(void *ctx, uint8_t *buf, uint32_t *len)
     return self->parent_->load_address_backup(buf, len);
 }
 
+void DaliShellServer::rules_get_cb(void *ctx, DaliRuleSet *out, DaliRulesState *state)
+{
+    static_cast<DaliShellServer *>(ctx)->parent_->rules_get(out, state);
+}
+
+bool DaliShellServer::rules_apply_cb(void *ctx, const DaliRuleSet *set)
+{
+    return static_cast<DaliShellServer *>(ctx)->parent_->rules_apply(set);
+}
+
+bool DaliShellServer::rules_keep_cb(void *ctx, DaliRulesKeep what)
+{
+    return static_cast<DaliShellServer *>(ctx)->parent_->rules_keep(what);
+}
+
 /*
  * `export config`. The `shell:` sub-block is this object's own configuration,
  * so it is filled in here rather than looked up: DaliComponent has no
@@ -764,6 +779,9 @@ bool DaliShellServer::begin_session(int fd, ClientKind kind)
     session.hooks.export_config = export_config_cb;
     session.hooks.snapshot_save = snapshot_save_cb;
     session.hooks.snapshot_load = snapshot_load_cb;
+    session.hooks.rules_get = rules_get_cb;
+    session.hooks.rules_apply = rules_apply_cb;
+    session.hooks.rules_keep = rules_keep_cb;
     session.hooks.ctx = this;
     session.policy = allow_commissioning_ ? DALI_SHELL_ALLOW_ALL : DALI_SHELL_ALLOW_RESET;
     session.aborted = aborted_cb;

@@ -46,6 +46,7 @@
 #include "dali_event.h"
 #include "dali_frame.h"
 #include "dali_input_device.h"
+#include "dali_rules.h"
 #include "dali_scheduler.h"
 #include "dali_transport.h"
 
@@ -250,6 +251,25 @@ typedef struct {
      */
     bool (*snapshot_save)(void *ctx, const uint8_t *buf, uint32_t len);
     bool (*snapshot_load)(void *ctx, uint8_t *buf, uint32_t *len);
+    /*
+     * The dispatch rules, for `rule` and `export rules`.
+     *
+     * Hooks because the table is the integration's: it runs the rules, and it
+     * owns the flash. The shell reads the text, edits a copy of the set, and
+     * hands the whole set back, so an integration never sees half an edit.
+     *
+     * `rules_get` fills in the running set and where it stands. `rules_apply`
+     * runs a set from the next event on, without storing it. `rules_keep`
+     * stores, reverts or forgets; see DaliRulesKeep. The last two return false
+     * when that did not happen, and the running set is then what it was.
+     * `rules_keep(DALI_RULES_SAVE)` returns true only once the set is in flash.
+     *
+     * All three NULL when the integration dispatches nothing, which is the
+     * native firmware.
+     */
+    void (*rules_get)(void *ctx, DaliRuleSet *out, DaliRulesState *state);
+    bool (*rules_apply)(void *ctx, const DaliRuleSet *set);
+    bool (*rules_keep)(void *ctx, DaliRulesKeep what);
     void  *ctx;
 } DaliShellHooks;
 

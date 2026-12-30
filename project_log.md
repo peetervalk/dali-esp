@@ -36,6 +36,45 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-30 (dispatch rules set on the device, on top of `242a7ec`)
+
+The `rule` verb, `export rules`, the page's **Rules** view, and `dali_rules.c`
+under them. **Nothing here touched a device or a bus.** The firmware ran in QEMU
+as in the entry below, with one addition that is not in the tree: an API action
+that puts a frame in the event queue, as the scheduler's callback does.
+
+- **Host suites: 36/36,** `test_rules` new with 16 cases. "This rule never runs"
+  is checked against `dali_dispatch()` itself, over every pair of 22 rules and
+  the events they can meet.
+- **The device and the YAML schema judge rules alike.** `dali_rule_valid()` and
+  `_validate_dispatch_entry()` gave the same answer for 26,460 combinations of
+  the fields, 1,945 of them valid. Each valid one came back the same through its
+  bytes and its text.
+- **End to end, 16 checks.** The DALI task's own log said which rule ran.
+  - A changed rule ran from the next event, and a removed one no longer did.
+  - A power cycle kept saved rules and dropped unsaved ones. The boot log named
+    the YAML's rules as not in use.
+  - An empty set could be saved, and ran as no rules, not as the YAML's.
+  - `rule forget` brought the YAML's back at once and for good.
+  - 60 edits while 498 events went in: no crash, and the last edit ran.
+- **The page, 14 checks on a locked shell,** and one more, with an input device
+  put into the page's copy of the inventory, for **Add a rule** on the Map. The
+  suites of the entry below passed again on both builds.
+- **Found on the way:** `export config` wrote `action: off` bare, which YAML reads
+  as a boolean, so such an export did not validate. It is quoted now, and an
+  export with that rule validates on ESPHome 2026.12.1.
+- **Builds.** All three local configs on ESPHome 2026.12.1, and the native
+  firmware on ESP-IDF 6.1.1. `dali_test.yaml` links at 147,191 B of static RAM,
+  1,008 B more: the YAML's set, the running one and the stored record.
+
+Not covered:
+
+- A real switch, sensor or lamp. In QEMU the PHY cannot send, so each action
+  ended as `not sent` after the rule had matched.
+- A software restart after a save. QEMU was power-cycled.
+- What a save costs in lost RX edges.
+- ESPHome 2026.9.0, which the entry below covers for the tree before this.
+
 ### Verified locally on 2026-12-30 (a key on the web shell, on top of `434757f`)
 
 `shell: encryption: key:`, the page's two reconnect fixes, and ESPHome 2026.9.0

@@ -325,6 +325,29 @@
   #hint { color: var(--bad); font-size: 13px; padding: 0 16px 8px; margin: 0; background: var(--surface); }
   #hint:empty { display: none; }
 
+  /* Rules */
+  .rules h2 { font-size: 15px; margin: 0 0 8px; }
+  .rules .note { color: var(--warn); font-size: 13px; margin: 0 0 8px; }
+  .rules .note:empty { display: none; }
+  .rules table { border-collapse: collapse; font-size: 14px; margin-bottom: 16px; }
+  .rules th, .rules td { border-bottom: 1px solid var(--border); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+  .rules th { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .rules td.do { white-space: nowrap; }
+  .rules td.do button { font-size: 12px; padding: 2px 8px; margin-left: 4px; }
+  .rules tr.never td { color: var(--muted); }
+  .rules tr.editing td { background: var(--sunk); }
+  .rules td .why { display: block; color: var(--warn); font-size: 12px; }
+  #rule-form { display: block; max-width: 620px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+  #rule-form fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border: 0; margin: 0 0 8px; padding: 0; }
+  #rule-form legend { float: left; width: 52px; padding: 0; color: var(--muted); font-size: 13px; }
+  #rule-form label { font: inherit; font-size: 13px; color: var(--text); }
+  #rule-form select, #rule-form input { font: inherit; font-size: 14px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+  #rule-form input { width: 74px; }
+  #rule-form p { margin: 8px 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  @media (max-width: 519px) {
+    .rules td.do { white-space: normal; }
+  }
+
   /* Unlock: in place of everything that needs a session */
   .locked nav, .locked #line, .locked #hint, .locked .view:not(#unlock) { display: none; }
   #unlock { align-items: center; overflow: auto; padding: 24px 16px; }
@@ -363,6 +386,7 @@
     <button type="button" role="tab" data-view="terminal" aria-selected="true">Terminal</button>
     <button type="button" role="tab" data-view="help" aria-selected="false">Help</button>
     <button type="button" role="tab" data-view="map" aria-selected="false">Map</button>
+    <button type="button" role="tab" data-view="rules" aria-selected="false">Rules</button>
   </nav>
   <span class="spacer"></span>
   <span id="host"></span>
@@ -401,6 +425,48 @@
       <span id="map-note" class="muted"></span>
     </div>
     <div id="map-body" class="scroll map"></div>
+  </section>
+
+  <section id="view-rules" class="view" role="tabpanel" aria-label="Rules" hidden>
+    <div class="toolbar">
+      <button id="rules-save" type="button" class="primary" title="Keep these rules over a restart" disabled>Save</button>
+      <button id="rules-revert" type="button" title="Go back to the rules as they were last saved" disabled>Undo changes</button>
+      <button id="rules-forget" type="button" title="Erase the rules saved on this device, and run the YAML's" hidden>Use the YAML's rules</button>
+      <span id="rules-note" class="muted"></span>
+    </div>
+    <div class="scroll rules">
+      <p id="rules-message" class="note" role="status"></p>
+      <div id="rules-list"></div>
+      <form id="rule-form" class="card" autocomplete="off">
+        <h2 id="rule-title">Add a rule</h2>
+        <fieldset>
+          <legend>When</legend>
+          <select id="rule-source" aria-label="Source"></select>
+          <input id="rule-number" type="number" min="0" aria-label="Its number">
+          <label id="rule-instance-box">instance <input id="rule-instance" type="number" min="0" max="31" placeholder="any"></label>
+        </fieldset>
+        <fieldset>
+          <legend>sends</legend>
+          <label>event <input id="rule-event" type="text" maxlength="5" placeholder="any" spellcheck="false" autocapitalize="off"></label>
+          <label id="rule-type-box">from an instance of type <input id="rule-type" type="number" min="0" max="31" placeholder="any"></label>
+        </fieldset>
+        <fieldset>
+          <legend>do</legend>
+          <select id="rule-action" aria-label="Action"></select>
+          <label id="rule-scene-box">scene <input id="rule-scene" type="number" min="0" max="15" value="0"></label>
+        </fieldset>
+        <fieldset>
+          <legend>to</legend>
+          <select id="rule-target" aria-label="Target"></select>
+          <input id="rule-target-number" type="number" min="0" aria-label="Its number">
+        </fieldset>
+        <p><code id="rule-line"></code></p>
+        <div class="acts">
+          <button id="rule-submit" type="submit" class="primary" disabled>Add</button>
+          <button id="rule-cancel" type="button" hidden>Cancel</button>
+        </div>
+      </form>
+    </div>
   </section>
 
   <section id="unlock" class="view" aria-label="Unlock" hidden>
@@ -585,6 +651,7 @@
     else if (current) setState("running", "running");
     else setState("connecting", "connected");
     BusMap.stateChanged();
+    Rules.stateChanged();
   }
 
   function runCommand(line, quiet) {
@@ -791,6 +858,7 @@
       reconnectBtn.hidden = false;
       Help.disconnected();
       BusMap.stateChanged();
+      Rules.stateChanged();
       if (LOCK && ev.code === CLOSE_LOCKED && !letIn) {
         forgetKey();
         askForKey("The device refused that key.");
@@ -919,9 +987,10 @@
   function showView(name) {
     activeView = name;
     tabs.forEach(function (b) { b.setAttribute("aria-selected", b.dataset.view === name ? "true" : "false"); });
-    ["terminal", "help", "map"].forEach(function (v) { $("view-" + v).hidden = v !== name; });
+    ["terminal", "help", "map", "rules"].forEach(function (v) { $("view-" + v).hidden = v !== name; });
     if (name === "help") Help.show();
     if (name === "map") BusMap.show();
+    if (name === "rules") Rules.show();
   }
   tabs.forEach(function (b) { b.addEventListener("click", function () { showView(b.dataset.view); }); });
 
@@ -1497,10 +1566,12 @@
           const hasValue = record.instances.some(function (i) { return i.latest_value; });
           box.append(h("table", { class: "rows" },
             h("thead", null, h("tr", null, cols.map(function (c) { return h("th", { text: c.replace(/_/g, " ") }); }),
-              hasValue ? h("th", { text: "latest raw" }) : null)),
-            h("tbody", null, record.instances.map(function (inst) {
+              hasValue ? h("th", { text: "latest raw" }) : null, h("th", { text: "" }))),
+            h("tbody", null, record.instances.map(function (inst, at) {
               return h("tr", null, cols.map(function (c) { return h("td", { text: inst[c] === undefined ? "" : fmt(inst[c]) }); }),
-                hasValue ? h("td", { text: inst.latest_value ? fmt(inst.latest_value.raw) : "" }) : null);
+                hasValue ? h("td", { text: inst.latest_value ? fmt(inst.latest_value.raw) : "" }) : null,
+                h("td", null, h("button", { type: "button", text: "Add a rule", title: "Say what its events should do",
+                  onclick: function () { Rules.addFor(addr, inst.instance === undefined ? at : inst.instance); } })));
             }))));
         }
       }
@@ -1616,6 +1687,239 @@
     }
 
     return { show: show, stateChanged: stateChanged };
+  })();
+
+  // ── Rules ────────────────────────────────────────────────────────────────
+  /*
+   * What the device does on its own when something on the bus speaks. The view
+   * is `export rules`, and every button is a `rule` line, so the device judges
+   * each rule and this page only words it. Rules belong to the device, not to
+   * the session: whoever connects next sees the same ones.
+   */
+  const Rules = (function () {
+    // The rule text's own prefixes, dali_rules.h, and how the page says them.
+    const SOURCES = [
+      { id: "d", label: "input device", number: 63, instance: true, input: true },
+      { id: "dg", label: "device group", number: 31, input: true },
+      { id: "ig", label: "instance group", number: 31, input: true },
+      { id: "g", label: "device or instance group", number: 31, input: true },
+      { id: "none", label: "an event with no address", instance: true, input: true },
+      { id: "bus:g", label: "a coupler, to gear group", number: 15 },
+      { id: "bus:a", label: "a coupler, to gear address", number: 63 },
+      { id: "bus:b", label: "a coupler, to every gear" }
+    ];
+    const TARGETS = [
+      { id: "g", label: "gear group", number: 15 },
+      { id: "a", label: "gear address", number: 63 },
+      { id: "b", label: "every gear" }
+    ];
+    const listEl = $("rules-list");
+    const noteEl = $("rules-note");
+    const messageEl = $("rules-message");
+    let data = null;
+    let actions = null;
+    let editing = 0;            // the position being changed; 0 is adding one
+    let working = false;
+    let readSession = -1;
+
+    function byId(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
+    function options(select, list) {
+      select.append.apply(select, list.map(function (x) { return h("option", { value: x.id, text: x.label }); }));
+    }
+    options($("rule-source"), SOURCES);
+    options($("rule-target"), TARGETS);
+
+    // "d3:1" as its parts. The longest prefix first, so "dg4" is not device g4.
+    function split(text, list) {
+      const kinds = list.slice().sort(function (a, b) { return b.id.length - a.id.length; });
+      const kind = kinds.filter(function (k) { return text.indexOf(k.id) === 0; })[0];
+      const rest = text.slice(kind.id.length).split(":");
+      return { kind: kind, number: rest[0], instance: rest[1] };
+    }
+    function words(parts) { return parts.kind.label + (parts.number ? " " + parts.number : ""); }
+    function hex(n) { return "0x" + n.toString(16).toUpperCase().padStart(2, "0"); }
+    function when(rule) {
+      const from = split(rule.from, SOURCES);
+      return words(from) + (from.instance ? ", instance " + from.instance : "") +
+        (rule.type !== undefined ? ", type " + rule.type : "") + ": " +
+        (rule.event === undefined ? "any " : "") + (from.kind.input ? "event" : "command") +
+        (rule.event === undefined ? "" : " " + hex(rule.event));
+    }
+
+    function stateChanged() {
+      // A new session, on this view: somebody else may have been at the rules.
+      if (activeView === "rules" && ws !== null && prompted && !working && readSession !== session) {
+        show();
+        return;
+      }
+      const off = ws === null || working || !data;
+      $("rules-save").disabled = off || !data.unsaved;
+      $("rules-revert").disabled = off || !data.unsaved;
+      $("rules-forget").disabled = off;
+      $("rules-forget").hidden = !data || !data.stored;
+      listEl.querySelectorAll("button").forEach(function (b) { b.disabled = off || b.dataset.end === "true"; });
+      preview();
+    }
+    function say(text) { messageEl.textContent = text || ""; }
+
+    function read() {
+      readSession = session;
+      return runCommand("export rules", true).then(function (text) {
+        data = parseJsonReply(text);
+      });
+    }
+    /* Run one `rule` line, then read the rules again, whatever it did. The
+     * device answers an edit with the new list, and anything it will not do
+     * with a line that starts "rule: ". */
+    function run(line) {
+      if (ws === null || working) return Promise.resolve(false);
+      working = true;
+      say("");
+      stateChanged();
+      let answer = "";
+      return runCommand(line, true).then(function (text) {
+        answer = text.trim();
+        return read();
+      }).then(function () {
+        const said = answer.indexOf("rule: ") === 0;
+        say(said ? answer.slice(6) : "");
+        return !said;
+      }, function (e) {
+        say(e.message);
+        return false;
+      }).then(function (ok) {
+        working = false;
+        render();
+        return ok;
+      });
+    }
+
+    function render() {
+      listEl.textContent = "";
+      if (!data) { noteEl.textContent = ws === null ? "Not connected." : ""; stateChanged(); return; }
+      const count = data.rules.length;
+      noteEl.textContent = count + " of " + data.max + (data.unsaved
+        ? ", changed and not saved: they run now, and are lost at a restart"
+        : data.stored ? ", saved on this device" : ", from the YAML") +
+        (data.stored && data.yaml_count ? ". The YAML's " + data.yaml_count + " are not in use" : "");
+      if (!count) {
+        listEl.append(h("p", { class: "muted", text: "No rules. This device sends nothing on its own when a switch or sensor speaks." }));
+      } else {
+        listEl.append(h("table", null,
+          h("thead", null, h("tr", null, h("th", { text: "" }), h("th", { text: "When" }), h("th", { text: "Do" }), h("th", { text: "To" }), h("th", { text: "" }))),
+          h("tbody", null, data.rules.map(function (r) {
+            const act = function (label, title, line, end) {
+              return h("button", { type: "button", text: label, title: title, "aria-label": title, "data-end": end ? "true" : null,
+                                   onclick: line });
+            };
+            const n = r.position;
+            return h("tr", { class: (r.covered_by ? "never" : "") + (n === editing ? " editing" : "") },
+              h("td", { text: n }),
+              h("td", null, when(r), r.covered_by ? h("span", { class: "why", text: "Never runs: rule " + r.covered_by + " comes first and matches the same." }) : null),
+              h("td", { text: r.action.replace(/_/g, " ") + (r.scene !== undefined ? " " + r.scene : "") }),
+              h("td", { text: words(split(r.to, TARGETS)) }),
+              h("td", { class: "do" },
+                act("\u2191", "Move rule " + n + " up", function () { stopEditing(); run("rule move " + n + " " + (n - 1)); }, n === 1),
+                act("\u2193", "Move rule " + n + " down", function () { stopEditing(); run("rule move " + n + " " + (n + 1)); }, n === count),
+                act("Change", "Change rule " + n, function () { edit(r); }),
+                act("Remove", "Remove rule " + n, function () { stopEditing(); run("rule remove " + n); })));
+          }))));
+        if (count > 1) listEl.append(h("p", { class: "muted", text: "The first rule that matches is the one that runs." }));
+      }
+      stateChanged();
+    }
+
+    // ── The form ───────────────────────────────────────────────────────────
+    function limit(input, max) {
+      input.hidden = max === undefined;
+      if (max !== undefined) input.max = max;
+      if (max !== undefined && input.value === "") input.value = "0";
+    }
+    function text() {
+      const source = byId(SOURCES, $("rule-source").value);
+      const target = byId(TARGETS, $("rule-target").value);
+      const value = function (id) { return $(id).value.trim(); };
+      const action = value("rule-action");
+      return source.id + (source.number !== undefined ? value("rule-number") : "") +
+        (source.instance && value("rule-instance") !== "" ? ":" + value("rule-instance") : "") +
+        (source.input && value("rule-type") !== "" ? " type=" + value("rule-type") : "") +
+        (value("rule-event") !== "" ? " event=" + value("rule-event") : "") + " " +
+        (action === "scene" ? "scene=" + value("rule-scene") : action) + " " +
+        target.id + (target.number !== undefined ? value("rule-target-number") : "");
+    }
+    function line() { return "rule " + (editing ? "set " + editing : "add") + " " + text(); }
+    function preview() {
+      if (!actions) { $("rule-submit").disabled = true; return; }
+      const source = byId(SOURCES, $("rule-source").value);
+      const target = byId(TARGETS, $("rule-target").value);
+      limit($("rule-number"), source.number);
+      limit($("rule-target-number"), target.number);
+      $("rule-instance-box").hidden = !source.instance;
+      $("rule-type-box").hidden = !source.input;
+      $("rule-scene-box").hidden = $("rule-action").value !== "scene";
+      $("rule-line").textContent = line();
+      $("rule-submit").disabled = ws === null || working || !data || lineProblem(line()) !== "";
+    }
+    function fill(rule) {
+      const from = split(rule.from, SOURCES);
+      const to = split(rule.to, TARGETS);
+      $("rule-source").value = from.kind.id;
+      $("rule-number").value = from.number || "0";
+      $("rule-instance").value = from.instance || "";
+      $("rule-type").value = rule.type === undefined ? "" : rule.type;
+      $("rule-event").value = rule.event === undefined ? "" : hex(rule.event);
+      if (rule.action) $("rule-action").value = rule.action;
+      $("rule-scene").value = rule.scene === undefined ? "0" : rule.scene;
+      $("rule-target").value = to.kind.id;
+      $("rule-target-number").value = to.number || "0";
+    }
+    function setEditing(n) {
+      editing = n;
+      $("rule-title").textContent = n ? "Change rule " + n : "Add a rule";
+      $("rule-submit").textContent = n ? "Change" : "Add";
+      $("rule-cancel").hidden = !n;
+    }
+    function stopEditing() { if (editing) setEditing(0); }
+    function edit(rule) {
+      setEditing(rule.position);
+      fill(rule);
+      render();
+      $("rule-form").scrollIntoView({ block: "nearest" });
+    }
+    /* From the Map: the form, set to one instance of one input device. */
+    function addFor(address, instance) {
+      setEditing(0);
+      fill({ from: "d" + address + ":" + instance, to: "g0" });
+      showView("rules");
+      $("rule-form").scrollIntoView({ block: "nearest" });
+    }
+    $("rule-form").addEventListener("input", preview);
+    $("rule-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      if ($("rule-submit").disabled) return;
+      run(line()).then(function (ok) { if (ok) { stopEditing(); render(); } });
+    });
+    $("rule-cancel").addEventListener("click", function () { stopEditing(); say(""); render(); });
+    $("rules-save").addEventListener("click", function () { run("rule save"); });
+    $("rules-revert").addEventListener("click", function () { stopEditing(); run("rule revert"); });
+    $("rules-forget").addEventListener("click", function () { stopEditing(); run("rule forget"); });
+
+    function show() {
+      if (ws === null || working) { render(); return; }
+      working = true;
+      const names = actions ? Promise.resolve() : runCommand("schema", true).then(function (t) {
+        actions = parseJsonReply(t).rule_actions;
+        const select = $("rule-action");
+        const wanted = select.value;
+        options(select, actions.map(function (a) { return { id: a, label: a.replace(/_/g, " ") }; }));
+        select.value = wanted || "toggle";
+      });
+      names.then(read).then(function () { say(""); }, function (e) { say("Could not read the rules: " + e.message + "."); })
+        .then(function () { working = false; render(); });
+      render();
+    }
+
+    return { show: show, stateChanged: stateChanged, addFor: addFor };
   })();
 
   if (LOCK) key = storedKey();

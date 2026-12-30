@@ -42,6 +42,7 @@ extern "C" {
 #include "../../../components/dali/dali_frame.h"
 #include "../../../components/dali/dali_input_device.h"
 #include "../../../components/dali/dali_input_poll.h"
+#include "../../../components/dali/dali_rules.h"
 }
 
 namespace esphome {
@@ -93,23 +94,6 @@ const char *address_kind_name(uint8_t kind)
         case DALI_EVENT_ADDRESS_GROUP:     return "group";
         case DALI_EVENT_ADDRESS_BROADCAST: return "broadcast";
         default:                           return nullptr;
-    }
-}
-
-const char *dispatch_action_name(uint8_t action)
-{
-    switch (action) {
-        case DALI_DISPATCH_ACTION_OBSERVE:    return "observe";
-        case DALI_DISPATCH_ACTION_MIRROR:     return "mirror";
-        case DALI_DISPATCH_ACTION_RECALL_MAX: return "recall_max";
-        case DALI_DISPATCH_ACTION_RECALL_MIN: return "recall_min";
-        case DALI_DISPATCH_ACTION_OFF:        return "off";
-        case DALI_DISPATCH_ACTION_GO_TO_LAST: return "go_to_last";
-        case DALI_DISPATCH_ACTION_DIM_UP:     return "dim_up";
-        case DALI_DISPATCH_ACTION_DIM_DOWN:   return "dim_down";
-        case DALI_DISPATCH_ACTION_SCENE:      return "scene";
-        case DALI_DISPATCH_ACTION_TOGGLE:     return "toggle";
-        default:                              return nullptr;
     }
 }
 
@@ -311,7 +295,7 @@ void emit_dispatch_entry(const DaliCliOut *out, const DaliDispatchEntry *entry)
         }
     }
     const char *output = target_type_name((uint8_t) entry->output.type);
-    const char *action = dispatch_action_name((uint8_t) entry->action);
+    const char *action = dali_rule_action_name(entry->action);
 
     if (frame == nullptr || source == nullptr || output == nullptr ||
         action == nullptr) {
@@ -347,7 +331,8 @@ void emit_dispatch_entry(const DaliCliOut *out, const DaliDispatchEntry *entry)
     dali_cli_printf(out, "      output_type: %s\r\n", output);
     dali_cli_printf(out, "      output_address: %u\r\n",
                     (unsigned) entry->output.address);
-    dali_cli_printf(out, "      action: %s\r\n", action);
+    /* Quoted: a bare `off` is a boolean to YAML, and the schema refuses it. */
+    dali_cli_printf(out, "      action: \"%s\"\r\n", action);
 
     if (entry->action == DALI_DISPATCH_ACTION_SCENE) {
         dali_cli_printf(out, "      scene: %u\r\n", (unsigned) entry->scene);

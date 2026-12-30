@@ -238,6 +238,7 @@ a gap.
 | Multi-byte input polling | `dali_input_poll_build_value_sequence` | `sensor poll` | yes | yes | yes |
 | Event decode | `dali_event_*` | `events`, `capture`, `find switches` | yes | yes | yes |
 | Event dispatch rules | `dali_dispatch_*` | n/a | yes | yes | yes |
+| Dispatch rules set on the device | `dali_rules_*` | `rule`, which says nothing dispatches there | yes | no | yes (`rule`, `export rules`) |
 | Dispatch state from transmission, not admission | `dali_dispatch_cb` | n/a | yes | no | yes |
 | Dispatch on instance group vs device group, and on instance type | `DaliDispatchKey.group_kind`, `match_instance_type` | n/a | yes | no | yes (YAML `instance_group`, `device_group`, `instance_type`) |
 | Event-source matching for sensor polls (every scheme) | `dali_event_source_*` | n/a | yes | no | yes |
@@ -304,6 +305,7 @@ native-only, and why:
 | `capture` | Rolling buffer with a terminal-shaped export; the bus monitor covers the live view |
 | `scan`, `discover`, `inventory`, `export inventory`, `identify` | Exposed as buttons and text sensors instead |
 | `export config` | A whole config block; the scan's `yaml_result` sensor carries the group map the console can fit |
+| `rule`, `export rules` | The answer is the whole set, a line a rule |
 | `commission unaddressed`, `commission devices` | No guarded workflow here; `special` refuses its primitives for the same reason |
 | `config <t> set-short-address-dtr0` | Re-addresses gear from one typed line, the same reason `special program-short` is refused |
 | `meminfo`, `instances`, `sensor poll` | Each walks a device and decides the next query from the last reply, which needs a blocking transport. Covered by the scan and the sensor platform |

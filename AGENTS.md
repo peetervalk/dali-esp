@@ -67,7 +67,8 @@ the control/protocol APIs.
 | Protocol, PHY, scheduler, discovery, memory, DT6, DT8, input config | `components/dali` | Reusable, no app dependencies |
 | `dali_mapping` | `components/dali` | Generic enough to stay; move to `main/` if the component is published separately |
 | `dali_dispatch` | `components/dali` | Headless dispatch engine; pure C, no ESPHome dependency |
-| `headless_dispatch` rules | YAML, per site | Installation-specific dispatch table; no source file. Schema and codegen in `esphome/components/dali/__init__.py`, loaded through `DaliComponent::add_dispatch_entry()`; active when the list is non-empty |
+| `dali_rules` | `components/dali` | Dispatch rules as text, bytes and an ordered set, for `rule` and `export rules`; pure functions, host-tested. Its validity check mirrors `_validate_dispatch_entry()` in `__init__.py`: change both |
+| `headless_dispatch` rules | YAML, per site, or on the device | Installation-specific dispatch table; no source file. The YAML's come through schema and codegen in `esphome/components/dali/__init__.py` and `DaliComponent::add_dispatch_entry()`. A set saved with `rule save` replaces them whole |
 | `dali_shell` | `components/dali` | Every CLI verb, the blocking transport, and session caches; one implementation every front end runs |
 | `dali_web` | `components/dali` | HTTP and WebSocket parsing for a browser binding; pure functions, no socket, host-tested |
 | `dali_diag` | `main/` | UART0 binding for the shell; moves bytes only |

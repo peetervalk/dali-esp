@@ -381,6 +381,9 @@ Protocol and state correctness come before broad new device support.
     `esphome/components/dali/dali_shell_tcp.cpp` (TCP) and
     `esphome/components/dali/dali_shell_web.cpp` (a browser, through
     `shell: web:`). The last two share one task and one session.
+  - `components/dali/dali_rules.c` is the dispatch rules as an operator writes
+    them: the text, the check, the order, and the stored blob. The integration
+    runs them and owns the flash, through three hooks.
   - A binding moves bytes and owns a session's lifetime. A surface that must
     refuse a verb declares a `DALI_SHELL_ALLOW_*` policy.
 - **Dispatch is one table.** `dali_cli_resolve()` checks the argument count
@@ -430,11 +433,12 @@ Protocol and state correctness come before broad new device support.
 
   | Behaviour | How |
   |---|---|
-  | `GET /` serves the page | `web/shell.html`, with `dali_commands.md` built in, gzipped into flash at codegen: about 47 kB. Nothing on it loads from elsewhere. Three views, and the command line under all of them |
+  | `GET /` serves the page | `web/shell.html`, with `dali_commands.md` built in, gzipped into flash at codegen: about 47 kB. Nothing on it loads from elsewhere. Four views, and the command line under all of them |
   | Terminal | A line in, the output streamed back, command history, trace lines set apart |
   | Help | Every verb from `schema`, with its arguments, summary and subcommands, and the named tables. What the session policy refuses is marked: `commission`, `reset`, and the specials `schema` flags as commissioning. **Use** puts a verb or name on the command line without running it. **Reference** opens the verb's section of `dali_commands.md` |
   | Map | From `export inventory`: a 64-cell grid for gear and one for control devices, shared addresses marked, a group matrix, and the switches seen. Selecting an address shows its record. Gear offers **Identify** and **Status**, a control device **Instances**. **Discover** runs `discover`. The map is this session's inventory, so a new session starts empty |
   | The page's own lines | `schema` and `export inventory` run as quiet lines: their output fills the views, not the terminal. They take their turn like any other line. Neither touches the bus |
+  | Rules | The dispatch rules from `export rules`, with buttons to add, change, move and remove, and to save, undo, or go back to the YAML's. Each is a `rule` line, and the device's refusal is shown as it gives it. A control device's instances on the Map have **Add a rule** |
   | `GET /ws` is the session | Each client text frame is one line, fed to the shell as typed. Output goes out as text frames, gathered as on TCP. The prompt is a frame of its own, `> `, which tells the page a command has finished. A byte above 0x7F in output is sent as `?`, so every frame is valid UTF-8 |
   | Only this device's own page connects | `Host` must be the address the connection reached, `<name>`, `<name>.local` or an `allowed_hosts` entry, on the web port. An upgrade's `Origin` must be `http://` plus that `Host`. Refusals name the sender at WARN. `dali_web_route()` decides |
   | Framing is refused | The page head forbids it (`X-Frame-Options`, `frame-ancestors`) |
@@ -498,10 +502,17 @@ Protocol and state correctness come before broad new device support.
   - A sensor whose instance is off scheme 2 is logged once. That is a WARN
     when it polls on events or a dispatch rule keys on its device.
   - Event information is never published as a sensor value.
-- **Headless dispatch.** YAML rules act on observed frames: legacy 16-bit
+- **Headless dispatch.** Rules act on observed frames: legacy 16-bit
   coupler commands, and Part 103 events keyed by short address, instance,
   instance group, device group or instance type. An `observe` rule keeps Home
   Assistant in step with a coupler without retransmitting.
+  - The rules are the YAML's `headless_dispatch:` until a set is saved on the
+    device with `rule save`. That set then runs in the YAML's place, whole, and
+    a WARN at boot says so when the YAML has rules too. A stored set that does
+    not decode is an ERROR, and the YAML's run.
+  - `rule` edits run from the next event. The DALI task takes the new set between
+    two events, so none meets half of one. They last until a restart unless
+    saved, and `rule save` answers once the flash has them.
   - Every other rule transmits, and acts on transmission. Its toggle state
     changes, and the light entities hear of it, only once the scheduler
     reports the frame sent. A frame that fails or is cancelled changes

@@ -238,6 +238,10 @@ class DaliShellServer : public Component {
    * because the preferences API is. */
   static bool snapshot_save_cb(void *ctx, const uint8_t *buf, uint32_t len);
   static bool snapshot_load_cb(void *ctx, uint8_t *buf, uint32_t *len);
+  /* The dispatch rules, which are the component's to run and to store. */
+  static void rules_get_cb(void *ctx, DaliRuleSet *out, DaliRulesState *state);
+  static bool rules_apply_cb(void *ctx, const DaliRuleSet *set);
+  static bool rules_keep_cb(void *ctx, DaliRulesKeep what);
   static void config_applied_cb(void *ctx, DaliTarget target, DaliCommandId id,
                                 uint8_t param);
   static void short_address_moved_cb(void *ctx, uint8_t from, uint8_t to);

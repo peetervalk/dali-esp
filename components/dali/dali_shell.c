@@ -5273,6 +5273,156 @@ static void cmd_export_inventory(void)
     shell_printf("}\r\n");
 }
 
+/* False, having said so, when nothing here dispatches. */
+static bool shell_rules_read(const char *verb, DaliRuleSet *set, DaliRulesState *state)
+{
+    const DaliShellHooks *hooks = &s_session.hooks;
+    if (hooks->rules_get == NULL || hooks->rules_apply == NULL || hooks->rules_keep == NULL) {
+        shell_printf("%s: this firmware runs no dispatch rules\r\n", verb);
+        return false;
+    }
+    hooks->rules_get(hooks->ctx, set, state);
+    return true;
+}
+
+static void cmd_export_rules(void)
+{
+    DaliRuleSet    set;
+    DaliRulesState state;
+    if (shell_rules_read("export rules", &set, &state)) {
+        dali_rules_print_json(&s_out, &set, &state);
+    }
+}
+
+/* A position as the operator counts it, from 1; *out counts from 0. */
+static bool shell_rule_position(const char *text, uint8_t limit, uint8_t *out)
+{
+    uint8_t n;
+    if (limit == 0u) {
+        shell_printf("rule: there are no rules\r\n");
+        return false;
+    }
+    if (!dali_cli_parse_u8(text, limit, &n) || n == 0u) {
+        shell_printf("rule: '%s' is not a rule here; they are 1-%u\r\n", text, (unsigned)limit);
+        return false;
+    }
+    *out = (uint8_t)(n - 1u);
+    return true;
+}
+
+static bool shell_rule_read(const DaliCliTokens *t, uint8_t first, DaliRule *out)
+{
+    DaliDispatchEntry entry;
+    const char *why = NULL;
+    uint8_t bad = 0u;
+    if (!dali_rule_parse(t, first, &entry, &why, &bad)) {
+        if (bad < t->count) {
+            shell_printf("rule: '%s': %s\r\n", t->tok[bad], why);
+        } else {
+            shell_printf("rule: %s\r\n", why);
+        }
+        return false;
+    }
+    return dali_rule_pack(&entry, out);
+}
+
+/*
+ * `rule`: edit what the integration does when a control device or a coupler
+ * speaks. Every edit is made on a copy of the whole set and handed over in one
+ * piece, so the bus never meets a half-made change, and runs from the next
+ * event on. Nothing survives a restart until `rule save`.
+ *
+ * It is not behind the commissioning policy. A rule changes no gear, and what
+ * it can send, `level` and `scene` can send already.
+ */
+static void cmd_rule(const DaliCliTokens *t)
+{
+    const DaliCliCommandSpec *usage = dali_cli_command_for_id(DALI_CLI_CMD_RULE);
+    const DaliShellHooks *hooks = &s_session.hooks;
+    const char *op = t->tok[1];
+    /* add <rule> and set <n> <rule> check their own length, by parsing it. */
+    const uint8_t want = strcmp(op, "move") == 0 ? 4u : strcmp(op, "remove") == 0 ? 3u : 2u;
+    const bool takes_rule = strcmp(op, "add") == 0 || strcmp(op, "set") == 0;
+    if (!dali_cli_has_subcommand(usage, op) || (!takes_rule && t->count != want) ||
+        (strcmp(op, "set") == 0 && t->count < 3u)) {
+        dali_cli_print_usage(&s_out, usage);
+        return;
+    }
+
+    DaliRuleSet    set;
+    DaliRulesState state;
+    if (!shell_rules_read("rule", &set, &state)) {
+        return;
+    }
+
+    if (strcmp(op, "list") == 0) {
+        dali_rules_print(&s_out, &set, &state);
+        return;
+    }
+    if (strcmp(op, "save") == 0) {
+        if (!state.unsaved) {
+            shell_printf("rule: nothing to save\r\n");
+        } else if (hooks->rules_keep(hooks->ctx, DALI_RULES_SAVE)) {
+            shell_printf("rule: %u saved; they run after a restart too\r\n",
+                         (unsigned)set.count);
+        } else {
+            shell_printf("rule: not saved; the flash did not take them. They run until a "
+                         "restart\r\n");
+        }
+        return;
+    }
+    if (strcmp(op, "revert") == 0 || strcmp(op, "forget") == 0) {
+        bool forget = op[0] == 'f';
+        if (forget ? !state.stored && !state.unsaved : !state.unsaved) {
+            shell_printf("rule: nothing to %s\r\n", op);
+            return;
+        }
+        if (!hooks->rules_keep(hooks->ctx, forget ? DALI_RULES_FORGET : DALI_RULES_REVERT)) {
+            shell_printf("rule: %s failed; the rules are as they were\r\n", op);
+            return;
+        }
+        hooks->rules_get(hooks->ctx, &set, &state);
+        dali_rules_print(&s_out, &set, &state);
+        return;
+    }
+
+    DaliRule rule;
+    uint8_t at = set.count, to = 0u;
+    if (strcmp(op, "add") == 0) {
+        if (!shell_rule_read(t, 2u, &rule)) {
+            return;
+        }
+        if (!dali_rules_insert(&set, at, &rule)) {
+            shell_printf("rule: full; %u is the most\r\n", (unsigned)DALI_RULES_MAX);
+            return;
+        }
+    } else {
+        if (!shell_rule_position(t->tok[2], set.count, &at)) {
+            return;
+        }
+        if (strcmp(op, "set") == 0) {
+            if (!shell_rule_read(t, 3u, &rule)) {
+                return;
+            }
+            dali_rules_replace(&set, at, &rule);
+        } else if (strcmp(op, "move") == 0) {
+            if (!shell_rule_position(t->tok[3], set.count, &to)) {
+                return;
+            }
+            dali_rules_move(&set, at, to);
+        } else {
+            dali_rules_remove(&set, at);
+        }
+    }
+
+    if (!hooks->rules_apply(hooks->ctx, &set)) {
+        shell_printf("rule: not changed; the DALI task did not take it\r\n");
+        return;
+    }
+    hooks->rules_get(hooks->ctx, &set, &state);
+    dali_rules_print(&s_out, &set, &state);
+}
+
 static void cmd_export(const DaliCliTokens *t)
 {
     if (!dali_cli_has_subcommand(dali_cli_command_for_id(DALI_CLI_CMD_EXPORT),
@@ -5283,6 +5433,8 @@ static void cmd_export(const DaliCliTokens *t)
 
     if (strcmp(t->tok[1], "config") == 0) {
         cmd_export_config();
+    } else if (strcmp(t->tok[1], "rules") == 0) {
+        cmd_export_rules();
     } else {
         cmd_export_inventory();
     }
@@ -7902,6 +8054,7 @@ static void shell_execute(DaliCliCommandId id, const DaliCliTokens *t)
         case DALI_CLI_CMD_IDENTIFY:     cmd_identify(t); break;
         case DALI_CLI_CMD_QUIESCENT:    cmd_quiescent(t); break;
         case DALI_CLI_CMD_BACKUP:       cmd_backup(t); break;
+        case DALI_CLI_CMD_RULE:         cmd_rule(t); break;
         case DALI_CLI_CMD_RESTORE:      cmd_restore(t); break;
         case DALI_CLI_CMD_DEVINFO:      cmd_devinfo(t); break;
 

@@ -10,6 +10,7 @@ extern "C" {
 #include "../../../components/dali/dali_frame.h"  // DaliError
 #include "../../../components/dali/dali_cli.h"    // DaliCliTokens
 #include "../../../components/dali/dali_discovery.h"
+#include "../../../components/dali/dali_rules.h"     // DaliRuleSet
 #include "../../../components/dali/dali_snapshot.h"  // DALI_SNAPSHOT_BLOB_MAX
 }
 
@@ -327,6 +328,19 @@ class DaliComponent : public Component {
   bool save_address_backup(const uint8_t *buf, uint32_t len);
   bool load_address_backup(uint8_t *buf, uint32_t *len);
 
+  // ── Dispatch rules (the shell's `rule` verb and `export rules`) ─────────
+  //
+  // `headless_dispatch:` in the YAML is where the rules start. A set stored on
+  // the device replaces it whole, so one of the two runs and never a mixture.
+  // See DaliShellHooks in dali_shell.h for what each of these promises.
+  //
+  // All three run on the shell task, and only there: the running set is that
+  // task's once setup() is over. The DALI task copies it into the table it
+  // dispatches from, and loop() writes the flash; both are waited for.
+  void rules_get(DaliRuleSet *out, DaliRulesState *state) const;
+  bool rules_apply(const DaliRuleSet *set);
+  bool rules_keep(DaliRulesKeep what);
+
  protected:
   uint8_t tx_pin_{18};
   uint8_t rx_pin_{19};
@@ -407,6 +421,11 @@ class DaliComponent : public Component {
   ESPPreferenceObject group_pref_;
   // Address backup for `backup`/`restore`. Opaque blob owned by the shell.
   ESPPreferenceObject backup_pref_;
+  // The dispatch rules set on this device, if any.
+  ESPPreferenceObject rules_pref_;
+  // Take the YAML's rules as the running set, or the stored ones in their place.
+  void load_rules_();
+  bool store_rules_(uint32_t len);
   // Load persisted membership into the runtime table; true if valid data applied.
   bool load_group_membership();
   // Write the current runtime table to flash.

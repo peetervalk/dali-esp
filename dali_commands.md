@@ -154,6 +154,7 @@ named form.
 | `scan` `discover` `inventory` `export` `identify` | yes | no — buttons and text sensors instead |
 | `commission` `instances` `sensor poll` `smoke` | yes | no |
 | `backup` `restore` (incl. `restore groups`) | yes | no — all answer in a block of lines |
+| `rule` | yes | no — it edits a set and prints it |
 | `events` `find switches` | yes | no |
 | `help` `list` `schema` `query-list` `special-list` `config-list` | yes | no |
 | `stats` `bus check` `capture` `trace` `read` `rxdebug` `reset` | yes | no |
@@ -1086,6 +1087,7 @@ discover                                # short addresses, device types, groups
 inventory                               # reprint the last discover, no bus traffic
 export inventory                        # the same result as JSON
 export config                           # discovered devices as a YAML dali: block
+export rules                            # dispatch rules as JSON; see "Dispatch rules"
 identify <addr>                         # blink one fixture, then restore its level
 find switches [seconds]                 # listen for events and map switches
 events                                  # drain queued Part 103 events
@@ -1541,6 +1543,67 @@ records `backup save` now takes, have host vectors only. Bus status per
 capability is in `dali_capability_matrix.md`, what has yet to run in
 `todo.md`, and the sessions behind both in `project_log.md`. See
 `commissioning_readme.md` for the workflow this belongs to.
+
+## Dispatch Rules
+
+What this device does on its own when a switch, a sensor or a coupler speaks on
+the bus. Shell only: the native firmware dispatches nothing, and says so.
+
+```text
+rule list                               # the rules, in the order they are tried
+rule add <rule>                         # add one at the end
+rule set <n> <rule>                     # replace rule n
+rule move <n> <to>                      # put rule n at another position
+rule remove <n>
+rule save                               # keep them over a restart
+rule revert                             # go back to what was last saved
+rule forget                             # erase what is saved; run the YAML's
+export rules                            # the same as JSON
+```
+
+A rule reads left to right:
+
+```text
+<from> [type=<0-31>] [event=<n>] <action> <to>
+```
+
+| Part | Written | Meaning |
+|---|---|---|
+| `<from>` | `bus:gN`, `bus:aN`, `bus:b` | A 16-bit command another master, such as a push-button coupler, sent to that gear group, gear address, or everyone |
+| | `dN`, `dN:I` | An event from input device N, or from its instance I |
+| | `dgN`, `igN`, `gN` | An event carrying device group N, instance group N, or either |
+| | `none`, `none:I` | An event that names no device or group |
+| `type=` | `0`–`31` | Only from an instance of this type: 1 is a push button, 3 occupancy, 4 light. Not for `bus:` |
+| `event=` | `0`–`0x3FF`, `any` | Only this event. For `bus:`, the command or level byte, `0`–`0xFF`. Left out, every event |
+| `<action>` | `observe` | Send nothing; keep Home Assistant in step with what the coupler did. `bus:` only |
+| | `mirror` | Send the same command or level on to `<to>`. `bus:` only |
+| | `recall_max`, `recall_min`, `off`, `go_to_last`, `dim_up`, `dim_down`, `scene=<0-15>` | Send that command |
+| | `toggle` | `off` when the target is on, `recall_max` when it is off |
+| `<to>` | `gN`, `aN`, `b` | The gear it acts on |
+
+```text
+rule add bus:g0 observe g0              # a coupler already drives group 0
+rule add d3:1 event=0x002 toggle g2     # short press on d3, instance 1
+rule add ig3 type=3 recall_max g1       # occupancy in instance group 3
+rule add none scene=4 a7
+```
+
+- **An edit runs at once, and is not kept.** It applies from the next event on.
+  A restart goes back to what was last saved, until `rule save` stores it.
+- **Only the first rule that matches runs.** `rule list` marks a rule that never
+  can, because an earlier one matches everything it does.
+- **The device's rules replace the YAML's.** They start as the YAML's
+  `headless_dispatch:`. The first `rule save` stores the whole set on the device,
+  and from then on that set runs and the YAML's does not, a later change to the
+  YAML included. The device says so at boot and in `rule list`. `rule forget`
+  goes back.
+- **`export config` prints the running rules** as `headless_dispatch:` entries,
+  saved or not, so they can be moved into the YAML.
+- **At most 32 rules.** An input device's event scheme decides whether its events
+  carry its address: `dN` needs scheme 1 or 2, and `dN:I` scheme 2. `instances
+  <addr>` shows it.
+- `allow_commissioning` does not apply. A rule sends nothing `level` and `scene`
+  could not.
 
 ## Diagnostics
 

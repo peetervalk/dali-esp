@@ -19,6 +19,7 @@ extern "C" {
 #include "../../../components/dali/dali_event.h"
 #include "../../../components/dali/dali_event_source.h"
 #include "../../../components/dali/dali_dispatch.h"
+#include "../../../components/dali/dali_rules.h"
 #include "../../../components/dali/dali_protocol.h"
 #include "../../../components/dali/dali_input_device.h"
 #include "../../../components/dali/dali_input_config.h"
@@ -41,9 +42,15 @@ static constexpr size_t HA_STATE_MAX = 255u;
 
 /* ── Headless dispatch state ─────────────────────────────────────────────── */
 
-static constexpr uint8_t MAX_DISPATCH_ENTRIES = 32u;
+/*
+ * The table the DALI task dispatches from. Codegen fills it before setup();
+ * after that only the DALI task writes it, in take_new_rules(), so its own reads
+ * need no lock. A reader on another task takes s_dispatch_mux.
+ */
+static constexpr uint8_t MAX_DISPATCH_ENTRIES = DALI_RULES_MAX;
 static DaliDispatchEntry s_dispatch_table[MAX_DISPATCH_ENTRIES];
 static uint8_t           s_dispatch_count = 0u;
+static portMUX_TYPE      s_dispatch_mux = portMUX_INITIALIZER_UNLOCKED;
 static DaliDispatchToggleState  s_toggle_state    = {};
 static DaliInputEventQueue      s_event_queue;
 
@@ -227,6 +234,36 @@ struct AddressBackupPersist {
 static AddressBackupPersist s_address_backup{};
 static portMUX_TYPE         s_address_backup_mux = portMUX_INITIALIZER_UNLOCKED;
 static std::atomic<bool>    s_address_backup_dirty_{false};
+
+/*
+ * Dispatch rules. s_rules_run is the running set in its packed form, and
+ * s_rules_store the record in flash: a dali_rules_encode() blob, or no bytes
+ * when nothing is stored and the YAML's rules, kept in s_rules_yaml, run.
+ *
+ * The shell task writes both, and only while the flag that hands them over is
+ * down. s_rules_swap gives s_rules_run to the DALI task, and s_rules_write gives
+ * s_rules_store to loop(), because the preferences API is the loop task's. Each
+ * is lowered by the task that did the work, and the shell task waits for it, so
+ * `rule` can say what happened rather than what was asked for.
+ */
+static constexpr uint32_t RULES_MAGIC = 0x4452554Cu;  /* "DRUL" */
+struct RulesPersist {
+    uint32_t magic;
+    uint32_t len;
+    uint8_t  blob[DALI_RULES_BLOB_MAX];
+};
+static DaliRuleSet       s_rules_yaml{};
+static DaliRuleSet       s_rules_run{};
+static RulesPersist      s_rules_store{};
+static bool              s_rules_unsaved = false;
+static std::atomic<bool> s_rules_swap{false};
+static std::atomic<bool> s_rules_write{false};
+static std::atomic<bool> s_rules_written_ok{false};
+
+/* The DALI task comes round every millisecond, and loop() many times a second.
+ * These are how long either may take before the shell stops waiting. */
+static constexpr uint32_t RULES_SWAP_TIMEOUT_MS  = 1000u;
+static constexpr uint32_t RULES_WRITE_TIMEOUT_MS = 5000u;
 
 static uint8_t pick_group_member(uint8_t group)
 {
@@ -490,15 +527,17 @@ static bool enqueue_sensor_poll(SensorEntry *e, uint32_t now_ms)
  * firing outright on any other, where a sensor only slows down. */
 static bool dispatch_keys_on_device(uint8_t address)
 {
-    for (uint8_t i = 0u; i < s_dispatch_count; i++) {
+    /* On the loop task, while the DALI task may be taking a new set. */
+    bool found = false;
+    portENTER_CRITICAL(&s_dispatch_mux);
+    for (uint8_t i = 0u; i < s_dispatch_count && !found; i++) {
         const DaliDispatchKey &k = s_dispatch_table[i].key;
-        if (k.frame_kind == DALI_EVENT_FRAME_INPUT_24BIT &&
-            k.address_kind == DALI_EVENT_ADDRESS_SHORT &&
-            k.address == address) {
-            return true;
-        }
+        found = k.frame_kind == DALI_EVENT_FRAME_INPUT_24BIT &&
+                k.address_kind == DALI_EVENT_ADDRESS_SHORT &&
+                k.address == address;
     }
-    return false;
+    portEXIT_CRITICAL(&s_dispatch_mux);
+    return found;
 }
 
 static const char *scheme_name(uint8_t scheme)
@@ -1330,6 +1369,31 @@ static void on_dispatch_done(DaliError result, const DaliDispatchResult *res,
     notify_lights(res);
 }
 
+/*
+ * Take the set the shell task has handed over, between two events, so that no
+ * event meets half of it. Rules are unpacked outside the lock and put in one at
+ * a time: the lock masks the TX bit clock's interrupt on this core, and is held
+ * for one entry's copy.
+ */
+static void take_new_rules()
+{
+    if (!s_rules_swap.load(std::memory_order_acquire)) return;
+
+    uint8_t taken = 0u;
+    for (uint8_t i = 0u; i < s_rules_run.count; i++) {
+        DaliDispatchEntry entry;
+        if (!dali_rule_unpack(&s_rules_run.rule[i], &entry)) continue;
+        portENTER_CRITICAL(&s_dispatch_mux);
+        s_dispatch_table[taken] = entry;
+        portEXIT_CRITICAL(&s_dispatch_mux);
+        taken++;
+    }
+    portENTER_CRITICAL(&s_dispatch_mux);
+    s_dispatch_count = taken;
+    portEXIT_CRITICAL(&s_dispatch_mux);
+    s_rules_swap.store(false, std::memory_order_release);
+}
+
 /* ── DALI task (worker core; see dali_core_affinity.h) ───────────────────── */
 
 static void dali_task(void *raw_component)
@@ -1345,6 +1409,8 @@ static void dali_task(void *raw_component)
         if (!s_find_couplers_active_.load(std::memory_order_acquire)) {
             s_find_couplers_stopped_ack_.store(true, std::memory_order_release);
         }
+
+        take_new_rules();
 
         /* Always drain the event queue to prevent overflow.
          * Only dispatch if a headless table is loaded. */
@@ -1422,9 +1488,7 @@ void DaliComponent::setup()
     dali_event_queue_init(&s_event_queue);
     dali_sched_set_event_callback(on_dali_unsolicited, nullptr);
 
-    if (s_dispatch_count > 0u) {
-        ESP_LOGI(TAG, "headless dispatch: %u entries loaded", (unsigned)s_dispatch_count);
-    }
+    load_rules_();
 
     /* Group-membership table: prefer the persisted snapshot (from a prior scan
      * or console edits); it fully describes reality including empty groups. Only
@@ -1579,6 +1643,15 @@ void DaliComponent::loop()
     /* ── Persist an address backup staged by `backup save` on the shell task ── */
     if (s_address_backup_dirty_.exchange(false, std::memory_order_acq_rel))
         backup_pref_.save(&s_address_backup);
+
+    /* ── Store dispatch rules for `rule save` and `rule forget` ── */
+    if (s_rules_write.load(std::memory_order_acquire)) {
+        /* sync() writes now rather than at the next flush interval, a minute by
+         * default: the shell is waiting to tell the operator it is done. */
+        bool ok = rules_pref_.save(&s_rules_store) && global_preferences->sync();
+        s_rules_written_ok.store(ok, std::memory_order_relaxed);
+        s_rules_write.store(false, std::memory_order_release);
+    }
 
     /* ── Input sensor: publish dirty values ── */
     for (uint8_t i = 0u; i < s_sensor_count; i++)
@@ -3367,6 +3440,151 @@ void DaliComponent::add_dispatch_entry(uint8_t frame_kind, uint8_t address_kind,
     e.output.address   = output_address;
     e.action           = static_cast<DaliDispatchAction>(action);
     e.scene            = scene;
+}
+
+/* ── Dispatch rules ─────────────────────────────────────────────────────── */
+
+/* In setup(), before the DALI task or a shell session exists. */
+void DaliComponent::load_rules_()
+{
+    for (uint8_t i = 0u; i < s_dispatch_count; i++) {
+        DaliRule rule;
+        if (!dali_rule_pack(&s_dispatch_table[i], &rule)) {
+            /* The YAML schema and dali_rule_valid() have come to disagree. The
+             * rule still runs; `rule` cannot show it. */
+            ESP_LOGE(TAG, "headless_dispatch rule %u is not one the shell can edit",
+                     (unsigned)(i + 1u));
+            continue;
+        }
+        dali_rules_insert(&s_rules_yaml, s_rules_yaml.count, &rule);
+    }
+    s_rules_run = s_rules_yaml;
+
+    rules_pref_ = global_preferences->make_preference<RulesPersist>(RULES_MAGIC);
+    if (!rules_pref_.load(&s_rules_store) || s_rules_store.magic != RULES_MAGIC ||
+        s_rules_store.len > DALI_RULES_BLOB_MAX) {
+        memset(&s_rules_store, 0, sizeof(s_rules_store));
+    }
+    if (s_rules_store.len == 0u) {
+        if (s_dispatch_count > 0u) {
+            ESP_LOGI(TAG, "dispatch: %u rules, from the YAML", (unsigned)s_dispatch_count);
+        }
+        return;
+    }
+    if (dali_rules_decode(s_rules_store.blob, s_rules_store.len, &s_rules_run) != DALI_OK) {
+        ESP_LOGE(TAG, "dispatch: the rules stored on this device did not decode; the "
+                      "YAML's %u run", (unsigned)s_dispatch_count);
+        s_rules_store.len = 0u;
+        return;
+    }
+    s_rules_swap.store(true, std::memory_order_relaxed);
+    take_new_rules();
+    if (s_rules_yaml.count > 0u) {
+        ESP_LOGW(TAG, "dispatch: %u rules stored on this device run in place of the YAML's "
+                      "%u; `rule forget` goes back to those",
+                 (unsigned)s_rules_run.count, (unsigned)s_rules_yaml.count);
+    } else {
+        ESP_LOGI(TAG, "dispatch: %u rules, stored on this device", (unsigned)s_rules_run.count);
+    }
+}
+
+/* Wait on the shell task for another task to lower `flag`. */
+static bool wait_for_clear(const std::atomic<bool> &flag, uint32_t timeout_ms)
+{
+    const uint32_t start = millis();
+    while (flag.load(std::memory_order_acquire)) {
+        if (millis() - start >= timeout_ms) return false;
+        vTaskDelay(pdMS_TO_TICKS(2) > 0 ? pdMS_TO_TICKS(2) : 1);
+    }
+    return true;
+}
+
+/* The set a restart would run: the stored one, or the YAML's. */
+static void rules_at_rest(DaliRuleSet *out)
+{
+    if (s_rules_store.len == 0u ||
+        dali_rules_decode(s_rules_store.blob, s_rules_store.len, out) != DALI_OK) {
+        *out = s_rules_yaml;
+    }
+}
+
+void DaliComponent::rules_get(DaliRuleSet *out, DaliRulesState *state) const
+{
+    *out = s_rules_run;
+    state->stored     = s_rules_store.len > 0u;
+    state->unsaved    = s_rules_unsaved;
+    state->yaml_count = s_rules_yaml.count;
+}
+
+bool DaliComponent::rules_apply(const DaliRuleSet *set)
+{
+    /* Down unless an earlier hand-over timed out, and then s_rules_run is still
+     * the DALI task's to read. */
+    if (!wait_for_clear(s_rules_swap, RULES_SWAP_TIMEOUT_MS)) return false;
+
+    const DaliRuleSet before = s_rules_run;
+    s_rules_run = *set;
+    s_rules_swap.store(true, std::memory_order_release);
+    if (!wait_for_clear(s_rules_swap, RULES_SWAP_TIMEOUT_MS)) {
+        /* A DALI task that has not come round for a second is not in the middle
+         * of a copy, so the set can be taken back from it. */
+        s_rules_swap.store(false, std::memory_order_relaxed);
+        s_rules_run = before;
+        ESP_LOGW(TAG, "dispatch: the DALI task did not take new rules");
+        return false;
+    }
+
+    DaliRuleSet rest;
+    rules_at_rest(&rest);
+    s_rules_unsaved = !dali_rules_equal(&s_rules_run, &rest);
+    ESP_LOGI(TAG, "dispatch: %u rules now run%s", (unsigned)s_rules_run.count,
+             s_rules_unsaved ? ", not saved" : "");
+    return true;
+}
+
+/* Put `len` bytes of s_rules_store.blob in flash; 0 stores that there are none. */
+bool DaliComponent::store_rules_(uint32_t len)
+{
+    s_rules_store.magic = RULES_MAGIC;
+    s_rules_store.len   = len;
+    s_rules_write.store(true, std::memory_order_release);
+    return wait_for_clear(s_rules_write, RULES_WRITE_TIMEOUT_MS) &&
+           s_rules_written_ok.load(std::memory_order_relaxed);
+}
+
+bool DaliComponent::rules_keep(DaliRulesKeep what)
+{
+    /* Still up only when an earlier write timed out: the record is loop()'s. */
+    if (!wait_for_clear(s_rules_write, RULES_WRITE_TIMEOUT_MS)) return false;
+
+    if (what == DALI_RULES_REVERT) {
+        DaliRuleSet rest;
+        rules_at_rest(&rest);
+        return rules_apply(&rest);
+    }
+
+    if (what == DALI_RULES_FORGET && s_rules_store.len == 0u) {
+        return rules_apply(&s_rules_yaml);
+    }
+
+    const RulesPersist before = s_rules_store;
+    uint32_t len = 0u;
+    if (what == DALI_RULES_SAVE) {
+        len = dali_rules_encode(&s_rules_run, s_rules_store.blob, sizeof(s_rules_store.blob));
+        if (len == 0u) return false;
+    }
+    if (!store_rules_(len)) {
+        if (!s_rules_write.load(std::memory_order_acquire)) s_rules_store = before;
+        return false;
+    }
+    if (what == DALI_RULES_FORGET) {
+        ESP_LOGI(TAG, "dispatch: the rules stored on this device are erased");
+        s_rules_unsaved = true;  /* until the YAML's run again */
+        return rules_apply(&s_rules_yaml);
+    }
+    s_rules_unsaved = false;
+    ESP_LOGI(TAG, "dispatch: %u rules stored on this device", (unsigned)s_rules_run.count);
+    return true;
 }
 
 void DaliComponent::start_refresh()

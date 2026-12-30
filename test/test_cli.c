@@ -15,6 +15,7 @@
 
 #include "unity.h"
 #include "dali_cli.h"
+#include "dali_rules.h"
 #include "dali_commissioning.h"
 
 #include <stdint.h>
@@ -420,6 +421,22 @@ static void test_schema_lists_every_table(void)
              dali_cli_query_at(0u)->name);
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json, needle), "query table malformed");
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json, "},\n    {\"name\": \""), "entries not comma-separated");
+}
+
+static void test_schema_names_every_rule_action(void)
+{
+    schema_capture(true, true);
+    const char *list = strstr(s_schema.text, "\"rule_actions\": [");
+    TEST_ASSERT_NOT_NULL(list);
+    const char *end = strchr(list, ']');
+    TEST_ASSERT_NOT_NULL(end);
+    for (uint8_t i = 0u; i < dali_rule_action_count(); i++) {
+        char needle[24];
+        snprintf(needle, sizeof(needle), "\"%s\"",
+                 dali_rule_action_name((DaliDispatchAction)i));
+        const char *at = strstr(list, needle);
+        TEST_ASSERT_TRUE_MESSAGE(at != NULL && at < end, needle);
+    }
 }
 
 static void test_schema_reports_policy(void)
@@ -2157,6 +2174,7 @@ int main(void)
     RUN_TEST(test_schema_writes_full_chunks);
     RUN_TEST(test_schema_is_well_formed);
     RUN_TEST(test_schema_lists_every_table);
+    RUN_TEST(test_schema_names_every_rule_action);
     RUN_TEST(test_schema_reports_policy);
     RUN_TEST(test_schema_marks_commissioning_specials);
     RUN_TEST(test_address_list_empty);

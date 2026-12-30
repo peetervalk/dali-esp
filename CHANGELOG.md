@@ -42,6 +42,22 @@ Two things an upgrade can meet:
     against a client that breaks each rule of the exchange. The frame rules are
     **host-tested**.
 
+- **Dispatch rules can be set on the device.** The shell gains `rule`, and the
+  web page a **Rules** view: list, add, change, move and remove the rules that
+  say what the device does when a switch, sensor or coupler speaks. An edit runs
+  from the next event, with no rebuild and no restart. `rule save` keeps it.
+  - **Saved rules replace `headless_dispatch:` whole,** later changes to the
+    YAML included. The boot log and `rule list` say so, and `rule forget` goes
+    back. Nothing changes until rules are saved.
+  - `export rules` prints them as JSON, and `export config` prints the running
+    rules as YAML.
+  - A rule that can never run, because an earlier one matches everything it
+    does, is marked.
+  - `schema` lists the actions as `rule_actions`.
+  - **Host-tested:** the rule text, the check against the YAML schema's, the
+    stored form and the order. **Unverified** on a bus: the page, the change
+    over between two events, and the storage ran in QEMU.
+
 ### Changed
 
 - **ESPHome 2026.9.0 or newer is required.** An older one is refused with a
@@ -52,6 +68,9 @@ Two things an upgrade can meet:
 
 ### Fixed
 
+- **`export config` wrote `action: off` without quotes,** which YAML reads as a
+  boolean and the schema refuses. An export holding a rule with that action did
+  not validate. **Verified** by validating an export from QEMU.
 - **Reloading the web shell could answer "the shell is busy".** The new page can
   reach the device before the close of the old one does, when that packet is
   lost and sent again. The page now asks again for about 3 s before it says so.

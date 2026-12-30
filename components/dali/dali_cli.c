@@ -1,4 +1,5 @@
 #include "dali_cli.h"
+#include "dali_rules.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -252,8 +253,8 @@ static const DaliCliCommandSpec s_commands[] = {
     { DALI_CLI_CMD_SMOKE, "smoke", "<addr>", "short read/write/read-back check", 1u, 1u, NULL },
     { DALI_CLI_CMD_EVENTS, "events", "", "drain queued Part 103 events", 0u, 0u, NULL },
     { DALI_CLI_CMD_FIND, "find", "switches [seconds]", "map switches by listening for events", 1u, 2u, "switches" },
-    { DALI_CLI_CMD_EXPORT, "export", "inventory|config", "inventory as JSON, or the dali: YAML block for this device", 1u, 1u,
-      "inventory config" },
+    { DALI_CLI_CMD_EXPORT, "export", "inventory|config|rules", "inventory or dispatch rules as JSON, or the dali: YAML block for this device", 1u, 1u,
+      "inventory config rules" },
     { DALI_CLI_CMD_IDENTIFY, "identify", "<addr>", "blink one short-addressed lamp, then restore its level", 1u, 1u, NULL },
     { DALI_CLI_CMD_QUIESCENT, "quiescent", "on|off <addr|all>", "Part 103 quiescent mode: silence control-device events", 2u, 2u,
       "on off" },
@@ -261,6 +262,8 @@ static const DaliCliCommandSpec s_commands[] = {
       "save export status import" },
     { DALI_CLI_CMD_RESTORE, "restore", "plan|apply|groups [apply]|instances [apply]", "put short addresses, group membership, or instance settings back the way the backup recorded them", 1u, 2u,
       "plan apply groups instances" },
+    { DALI_CLI_CMD_RULE, "rule", "list|add <rule>|set <n> <rule>|move <n> <to>|remove <n>|save|revert|forget", "what this device does when a switch, sensor or coupler speaks", 1u, 7u,
+      "list add set move remove save revert forget" },
 };
 
 #define CLI_COMMAND_COUNT ((uint8_t)(sizeof(s_commands) / sizeof(s_commands[0])))
@@ -1659,6 +1662,11 @@ static const char *cli_iconfig_name_at(uint8_t i)
     return cmd != NULL ? cmd->name : NULL;
 }
 
+static const char *cli_rule_action_name_at(uint8_t index)
+{
+    return dali_rule_action_name((DaliDispatchAction)index);
+}
+
 /* The names of one table as a JSON list body: `"a", "b"`. */
 static void cli_schema_names(DaliCliChunk *chunk,
                              uint8_t       count,
@@ -1722,6 +1730,8 @@ void dali_cli_print_schema(const DaliCliOut *out,
     cli_schema_names(&chunk, dali_cli_iquery_count(), cli_iquery_name_at);
     cli_chunk_puts(&chunk, "],\n  \"iconfig\": [");
     cli_schema_names(&chunk, dali_cli_iconfig_count(), cli_iconfig_name_at);
+    cli_chunk_puts(&chunk, "],\n  \"rule_actions\": [");
+    cli_schema_names(&chunk, dali_rule_action_count(), cli_rule_action_name_at);
 
     /* What this session will actually run, so a client can grey out what it
      * cannot use rather than letting the operator discover it by refusal. */

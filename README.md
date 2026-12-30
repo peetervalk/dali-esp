@@ -74,7 +74,8 @@ The native ESP-IDF serial firmware passes no persistence hooks at all, so a back
 2. Commission or inspect the bus:
    - **From a browser.** With `web:` under `shell:`, as the starter has, open
      `http://<name>.local:8080/`. It is the same shell, with a command
-     reference beside it and a map of what `discover` found. It is also the
+     reference beside it, a map of what `discover` found, and the dispatch
+     rules, which can be changed there without a rebuild. It is also the
      session the TCP port gives, so one of the two is connected at a time.
      To let in only whoever has a key, and encrypt the session, set
      `encryption:` under `shell:`; that closes the TCP port. See
