@@ -83,11 +83,21 @@ Two things an upgrade can meet:
     does no harm, but keeps a later rule for the same command from running.
     `observe` still applies a coupler's command to a different target.
   - Any level command whose result is not known, such as RECALL MAX or a dim
-    step, now asks the lights for their levels, 0.6 s after the last one. Before,
-    only a command that a rule matched did.
+    step, now reads the levels of the lights it reached, 0.6 s after the last one.
+    Before, only a command that a rule matched did.
   - Following goes on during a scan, where rules do not run.
-  - **Host-tested:** what is followed, against an `observe` rule over every data
-    byte. **Unverified** on a bus.
+  - **Hardware-verified** on 1k for a coupler's on, dim and off to a group, with
+    no rules on the node. What is followed is **host-tested**, against an
+    `observe` rule over every data byte. A press during a scan is **unverified**.
+- **A dim, a scene or RECALL MAX re-reads only the lights it can have moved.** It
+  used to re-read every light, about 0.2 s each, and publish them all again. This
+  goes for a coupler's command, a dispatch rule's, and one typed into the Home
+  Assistant console.
+  - The group map from the last complete scan decides. A light in a group that no
+    complete scan has verified is still read.
+  - The start, a scan, **Refresh State** and `poll_interval` read every light, as
+    before.
+  - **Host-tested.** **Unverified** on a bus.
 - **ESPHome 2026.9.0 or newer is required.** An older one is refused with a
   message that says so; until now the minimum was only written in
   `manifest.json`, which ESPHome does not read. 2026.9.0 is the first release

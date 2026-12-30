@@ -147,25 +147,24 @@ the same tab, and within a few seconds connect with `tools/dali-shell`.
 closed when the page was left. Close that client and press Back: the page is
 `ready` again. Try a phone too: its browser keeps pages the same way.
 
-### Couplers followed without a rule
+### Couplers followed, and only what moved read back
 
-Every level command another master sends now moves the lights it names, with no
-`observe` rule. Host-tested only. Use 1k, whose couplers command its groups
-directly, with the logger at DEBUG.
+A coupler's on, dim and off reach Home Assistant with no rule; see
+`project_log.md`, 2026-12-31. What a command moved is now read back alone, which
+no bus has seen. Use 1k, whose couplers command its groups directly and whose
+groups share no gear, with the logger at DEBUG.
 
-1. Flash with the `observe` rules still in the YAML. Press a coupler off, on, and
-   hold it to dim. **Expected:** Home Assistant follows each, as before. The log
-   has a `dispatch observed` line and a `followed` line for each frame.
-2. Remove `headless_dispatch:` from the YAML and flash again. **Expected:** the
-   same, with only the `followed` lines. If rules were ever saved on the node,
-   `rule list` shows those instead: run `rule forget` first.
-3. While dimming, watch for `deferred level query firing`. **Expected:** once,
-   about 0.6 s after the button is let go, and the lights then show the new level.
+1. Hold a coupler to dim one group. **Expected:** `deferred level query firing: 1
+   of 7 lights`, one `query actual level`, for that group, and one light
+   published. If it says `7 of 7`, the group map is not verified: run `discover`,
+   and try again.
+2. Dim two groups, the second within 0.6 s of the first. **Expected:** `2 of 7`.
+3. Press **Refresh State**, or `restart`. **Expected:** all seven are read.
 4. Add `rule add bus:g0 event=0x00 off g2`, or any pair of groups nobody minds,
    and press group 0's coupler off. **Expected:** both groups go off, and both
    lights show it. Then `rule remove 1`.
 5. Press a coupler during `discover`. **Expected:** an off shows in Home Assistant
-   at once. A dim or a RECALL MAX shows after the walk.
+   at once. A dim or an on shows after the walk.
 
 ### Lights set up on the device
 
@@ -1297,12 +1296,17 @@ exposes the guarded verb behind `allow_commissioning: true`.
 
 ### P2 — Scene and fade UX
 
-A level-changing command arms a deferred re-read. Two problems remain:
+A level-changing command arms a deferred re-read of the lights it can have
+reached. Two problems remain:
 
-- The refresh it triggers is a full pass over every light, not a query of the
-  one that moved.
 - Nothing reads a final value after a transition longer than the arming
   window.
+- An off or a direct level is applied to the lights it names and read back for
+  none. A light that shares gear with the target, but has another one, is not
+  told: a coupler switching a5 off leaves the light of a group whose level is read
+  from a5 as it was. `lights_reached_by()` names those lights. Reading them would
+  cost a query each, on every off, and on a bus never scanned it would be every
+  light.
 
 Scenes are not captured by `backup save` either.
 

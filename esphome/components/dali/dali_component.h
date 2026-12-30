@@ -417,7 +417,8 @@ class DaliComponent : public Component {
   std::atomic<uint64_t> external_profile_forget_mask_{0};
 
   // Deferred query after dim/scene (loop task only, signalled via module atomic).
-  bool     deferred_query_armed_{false};
+  // The lights waiting for it, one bit per registry entry; zero is none.
+  uint32_t deferred_query_lights_{0};
   uint32_t deferred_query_arm_ms_{0};
 
   // Diagnostic target — written and read exclusively on the loop task.

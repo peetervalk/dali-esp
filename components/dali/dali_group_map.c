@@ -34,6 +34,43 @@ uint8_t dali_group_map_pick(const DaliGroupMap *map, uint8_t group)
     return 0xFFu;
 }
 
+bool dali_group_map_may_share_gear(const DaliGroupMap *map, DaliTarget a, DaliTarget b)
+{
+    if (a.type == DALI_ADDR_BROADCAST || b.type == DALI_ADDR_BROADCAST) {
+        return true;
+    }
+    if (a.type == b.type && a.address == b.address) {
+        return true;
+    }
+    if (a.type == DALI_ADDR_SHORT && b.type == DALI_ADDR_SHORT) {
+        return false;
+    }
+
+    /* At least one is a group. Let that be a. */
+    if (a.type != DALI_ADDR_GROUP) {
+        DaliTarget swap = a;
+        a = b;
+        b = swap;
+    }
+    if (map == NULL || a.address >= DALI_GROUP_COUNT) {
+        return true;
+    }
+    const bool a_known = ((map->verified >> a.address) & 1u) != 0u;
+
+    if (b.type == DALI_ADDR_SHORT) {
+        if (b.address >= DALI_SHORT_ADDRESS_COUNT) {
+            return true;
+        }
+        return !a_known || ((map->members[a.address] >> b.address) & 1u) != 0u;
+    }
+    if (b.address >= DALI_GROUP_COUNT) {
+        return true;
+    }
+    const bool b_known = ((map->verified >> b.address) & 1u) != 0u;
+    return !a_known || !b_known ||
+           (map->members[a.address] & map->members[b.address]) != 0u;
+}
+
 bool dali_group_map_forget(DaliGroupMap *map, uint8_t addr, uint8_t group)
 {
     if (map == NULL || addr >= DALI_SHORT_ADDRESS_COUNT) {

@@ -523,11 +523,20 @@ Protocol and state correctness come before broad new device support.
   RECALL MAX or MIN, a scene. Nothing is transmitted for it.
   - A light follows its own target, a broadcast, and, for a light on one address,
     the groups in its `member_groups`.
-  - Off and a direct level are taken from the frame. For the rest, a full
-    refresh reads the levels 0.6 s after the last such command.
+  - Off and a direct level are taken from the frame. For the rest, the levels
+    are read back, as below.
   - It runs after the rules, so a `toggle` on the coupler's own target decides
     from the state before the press.
-  - It goes on during a scan. The refresh waits for the scan to end.
+  - It goes on during a scan. The read-back waits for the scan to end.
+- **Reading back what moved.** After a level command whose result is not known,
+  followed, sent by a rule or typed into the console, the lights it can have
+  reached are read 0.6 s after the last such command.
+  - Those are the lights that may share a gear with its target: the same target,
+    a broadcast on either side, an address in the group, or a group with a member
+    in common.
+  - The group map decides. Where a group has not been verified by a complete scan,
+    its lights are read too. A light's `member_groups` counts as well.
+  - Commands to different targets inside that time share one pass.
 - **Headless dispatch.** Rules act on observed frames: legacy 16-bit
   coupler commands, and Part 103 events keyed by short address, instance,
   instance group, device group or instance type. An `observe` rule applies a

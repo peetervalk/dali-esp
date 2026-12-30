@@ -47,6 +47,17 @@ void dali_group_map_seed(DaliGroupMap *map, uint8_t group, uint8_t addr);
 uint8_t dali_group_map_pick(const DaliGroupMap *map, uint8_t group);
 
 /*
+ * Could one gear answer to both targets? True for the same target, for a
+ * broadcast with anything, and for a group with an address or a group it is
+ * known to share a member with. True as well wherever the map cannot rule it
+ * out: a group that no complete scan has verified may have members the map does
+ * not list. So false is a fact, and true may be caution.
+ *
+ * A NULL map, like an empty one, knows nothing.
+ */
+bool dali_group_map_may_share_gear(const DaliGroupMap *map, DaliTarget a, DaliTarget b);
+
+/*
  * Retire `addr` from `group`, or from every group when group is
  * DALI_GROUP_MAP_ALL_GROUPS. This is the operator's counterpart to the
  * conservative retention in dali_group_map_scan_covers_known_members(): gear

@@ -507,6 +507,86 @@ static void test_forget_reports_no_change_and_rejects_bad_args(void)
     TEST_ASSERT_EQUAL_UINT8(2u, dali_group_map_pick(&map, 1u));
 }
 
+/* ── may_share_gear ──────────────────────────────────────────────────────── */
+
+/* 1k's layout: every gear in one group, so no two groups share a lamp. */
+static void one_k_map(DaliGroupMap *map)
+{
+    static const struct { uint8_t group; uint64_t members; } groups[] = {
+        { 0u, 0x40E0u }, { 2u, 0x1310u }, { 3u, 0x2000u }, { 4u, 0x0002u },
+        { 5u, 0x0001u }, { 6u, 0x0C0Cu }, { 7u, 0x8000u },
+    };
+    dali_group_map_reset(map);
+    for (unsigned i = 0u; i < sizeof(groups) / sizeof(groups[0]); i++)
+        map->members[groups[i].group] = groups[i].members;
+    map->verified = 0xFFFFu;
+}
+
+static void test_share_on_disjoint_verified_groups_is_only_the_group_itself(void)
+{
+    DaliGroupMap map;
+    one_k_map(&map);
+    for (uint8_t a = 0u; a < DALI_GROUP_COUNT; a++)
+        for (uint8_t b = 0u; b < DALI_GROUP_COUNT; b++)
+            TEST_ASSERT_EQUAL(a == b, dali_group_map_may_share_gear(
+                                          &map, group_target(a), group_target(b)));
+
+    TEST_ASSERT_TRUE(dali_group_map_may_share_gear(&map, group_target(5u), short_target(0u)));
+    TEST_ASSERT_FALSE(dali_group_map_may_share_gear(&map, group_target(5u), short_target(1u)));
+    TEST_ASSERT_TRUE(dali_group_map_may_share_gear(&map, short_target(7u), short_target(7u)));
+    TEST_ASSERT_FALSE(dali_group_map_may_share_gear(&map, short_target(7u), short_target(5u)));
+}
+
+static void test_share_finds_a_lamp_in_two_groups(void)
+{
+    DaliGroupMap map;
+    one_k_map(&map);
+    map.members[8] = (uint64_t)1u << 0u;    /* a0, already in g5 */
+    TEST_ASSERT_TRUE(dali_group_map_may_share_gear(&map, group_target(5u), group_target(8u)));
+    TEST_ASSERT_FALSE(dali_group_map_may_share_gear(&map, group_target(4u), group_target(8u)));
+
+    map.members[8] = (uint64_t)1u << 63u;
+    TEST_ASSERT_TRUE(dali_group_map_may_share_gear(&map, group_target(8u), short_target(63u)));
+}
+
+/* Without a complete scan, a member the map lacks may still be there. */
+static void test_share_is_assumed_where_a_group_is_unverified(void)
+{
+    DaliGroupMap map;
+    one_k_map(&map);
+    map.verified = (uint16_t)~(1u << 5u);
+    TEST_ASSERT_TRUE(dali_group_map_may_share_gear(&map, group_target(5u), group_target(4u)));
+    TEST_ASSERT_TRUE(dali_group_map_may_share_gear(&map, group_target(5u), short_target(1u)));
+    TEST_ASSERT_FALSE(dali_group_map_may_share_gear(&map, group_target(4u), group_target(3u)));
+
+    /* Two addresses are two gear, whatever is known of the groups. */
+    dali_group_map_reset(&map);
+    TEST_ASSERT_FALSE(dali_group_map_may_share_gear(&map, short_target(1u), short_target(2u)));
+    TEST_ASSERT_TRUE(dali_group_map_may_share_gear(NULL, group_target(1u), group_target(2u)));
+    TEST_ASSERT_FALSE(dali_group_map_may_share_gear(NULL, short_target(1u), short_target(2u)));
+}
+
+static void test_share_does_not_depend_on_the_order_asked(void)
+{
+    DaliGroupMap map;
+    one_k_map(&map);
+    map.verified = 0x00F5u;
+    map.members[8] = 0x8001u;
+
+    DaliTarget all[64u + 16u + 1u];
+    unsigned n = 0u;
+    for (uint8_t s = 0u; s < 64u; s++) all[n++] = short_target(s);
+    for (uint8_t g = 0u; g < 16u; g++) all[n++] = group_target(g);
+    all[n++] = broadcast_target();
+    for (unsigned a = 0u; a < n; a++) {
+        TEST_ASSERT_TRUE(dali_group_map_may_share_gear(&map, all[a], all[a]));
+        TEST_ASSERT_TRUE(dali_group_map_may_share_gear(&map, all[a], broadcast_target()));
+        for (unsigned b = 0u; b < n; b++)
+            TEST_ASSERT_EQUAL(dali_group_map_may_share_gear(&map, all[a], all[b]),
+                              dali_group_map_may_share_gear(&map, all[b], all[a]));
+    }
+}
+
 static void test_null_map_is_safe(void)
 {
     dali_group_map_reset(NULL);
@@ -565,6 +645,11 @@ int main(void)
     RUN_TEST(test_move_leaves_other_groups_and_verified_alone);
     RUN_TEST(test_move_onto_an_existing_member_is_idempotent);
     RUN_TEST(test_move_reports_no_change_and_rejects_bad_args);
+
+    RUN_TEST(test_share_on_disjoint_verified_groups_is_only_the_group_itself);
+    RUN_TEST(test_share_finds_a_lamp_in_two_groups);
+    RUN_TEST(test_share_is_assumed_where_a_group_is_unverified);
+    RUN_TEST(test_share_does_not_depend_on_the_order_asked);
 
     RUN_TEST(test_null_map_is_safe);
 

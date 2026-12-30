@@ -55,11 +55,15 @@ static portMUX_TYPE      s_dispatch_mux = portMUX_INITIALIZER_UNLOCKED;
 static DaliDispatchToggleState  s_toggle_state    = {};
 static DaliInputEventQueue      s_event_queue;
 
-static std::atomic<bool> s_deferred_query_pending_{false};
+/* Lights to read once a command that moved them has settled, one bit per
+ * registry entry. Set on any task, taken by loop(). */
+static std::atomic<uint32_t> s_deferred_query_lights{0u};
 
 /* ── Light registry ──────────────────────────────────────────────────────── */
 
 static constexpr uint8_t MAX_LIGHT_ENTITIES = 32u;
+static_assert(MAX_LIGHT_ENTITIES <= DALI_REFRESH_MAX_ENTRIES,
+              "a refresh names lights by bit");
 
 struct LightEntry {
     uint8_t       target_type;
@@ -690,8 +694,35 @@ static void want_source_profiles_at(uint8_t address)
 }
 
 /*
+ * The lights a command to `target` can have moved, one bit per registry entry.
+ * The group map decides, and where it does not know, the light is in: reading
+ * one light too many costs a few queries, and one too few leaves it wrong.
+ */
+static uint32_t lights_reached_by(DaliTarget target)
+{
+    portENTER_CRITICAL(&s_group_map_mux);
+    const DaliGroupMap map = s_group_map;
+    portEXIT_CRITICAL(&s_group_map_mux);
+
+    uint32_t lights = 0u;
+    for (uint8_t i = 0u; i < s_light_count; i++) {
+        const LightEntry &e = s_light_registry[i];
+        DaliTarget own;
+        own.type    = static_cast<DaliAddressType>(e.target_type);
+        own.address = e.target_address;
+        /* What the operator said this gear is in counts, whatever a scan found. */
+        const bool listed = target.type == DALI_ADDR_GROUP &&
+                            own.type == DALI_ADDR_SHORT &&
+                            ((e.member_groups >> target.address) & 1u) != 0u;
+        if (listed || dali_group_map_may_share_gear(&map, target, own))
+            lights |= (uint32_t)1u << i;
+    }
+    return lights;
+}
+
+/*
  * Ask for a level re-read after a command that moved the gear without saying
- * where it landed.
+ * where it landed. Only the lights the command can have reached are read.
  *
  * Shared by the dispatch path below and by the console's level-changing verbs.
  * Both are in the same position: the frame carries no reply, and for the fade
@@ -699,20 +730,22 @@ static void want_source_profiles_at(uint8_t address)
  * way the entity learns it is to query. The arming is deliberately deferred
  * rather than immediate — see the 600 ms window in loop(), which lets a fade
  * finish before it is read and collapses a burst of step commands into one
- * refresh instead of one query per keystroke.
+ * refresh instead of one query per keystroke. Commands to different targets
+ * inside one window share that refresh.
  *
  * A fade longer than that window is read mid-fade and corrected by the next
  * periodic poll; `cont-up`/`cont-down` are the ones that can do this.
  */
-static void arm_deferred_level_query()
+static void arm_deferred_level_query(DaliTarget target)
 {
-    s_deferred_query_pending_.store(true, std::memory_order_release);
+    const uint32_t lights = lights_reached_by(target);
+    if (lights != 0u) s_deferred_query_lights.fetch_or(lights, std::memory_order_acq_rel);
 }
 
 static void notify_lights(const DaliDispatchResult *res)
 {
     if (!res->has_state) {
-        if (res->matched) arm_deferred_level_query();
+        if (res->matched) arm_deferred_level_query(res->target);
         return;
     }
     /*
@@ -1387,7 +1420,7 @@ static void follow_command(const DaliInputEvent *event, const char *event_str)
         ESP_LOGD(TAG, "followed %s: %s level=%u", event_str,
                  result.is_on ? "on" : "off", (unsigned)result.level);
     } else {
-        ESP_LOGD(TAG, "followed %s: level unknown, reading it", event_str);
+        ESP_LOGD(TAG, "followed %s: level unknown", event_str);
     }
     notify_lights(&result);
 }
@@ -1692,17 +1725,18 @@ void DaliComponent::loop()
         s_sensor_registry[i].sensor->apply_value();
 
     /* ── Deferred query after dim/scene ── */
-    if (s_deferred_query_pending_.load(std::memory_order_acquire)) {
-        s_deferred_query_pending_.store(false, std::memory_order_relaxed);
-        deferred_query_armed_  = true;
+    if (s_deferred_query_lights.load(std::memory_order_acquire) != 0u) {
+        deferred_query_lights_ |=
+            s_deferred_query_lights.exchange(0u, std::memory_order_acq_rel);
         deferred_query_arm_ms_ = millis();
         ESP_LOGD(TAG, "deferred level query armed");
     }
-    if (deferred_query_armed_ &&
+    if (deferred_query_lights_ != 0u &&
         (uint32_t)(millis() - deferred_query_arm_ms_) >= 600u) {
-        deferred_query_armed_ = false;
-        ESP_LOGD(TAG, "deferred level query firing");
-        start_refresh();
+        ESP_LOGD(TAG, "deferred level query firing: %d of %u lights",
+                 __builtin_popcountl(deferred_query_lights_), (unsigned)s_light_count);
+        dali_refresh_cursor_request_entries(&refresh_cursor_, deferred_query_lights_);
+        deferred_query_lights_ = 0u;
     }
 
     /* ── Drop profiles a config edit invalidated, before anything reads them ──
@@ -2793,7 +2827,7 @@ void DaliComponent::execute_command(const std::string &cmd_str)
                 default:                     err = dali_control_go_to_last_active_level(tgt); break;
             }
             if (err == DALI_OK && spec->id != DALI_CLI_CMD_DAPC_SEQ)
-                arm_deferred_level_query();
+                arm_deferred_level_query(tgt);
             set_cmd_enqueue_result(err);
             return;
         }
@@ -2809,7 +2843,7 @@ void DaliComponent::execute_command(const std::string &cmd_str)
                 return;
             }
             DaliError err = dali_control_go_to_scene(tgt, scene);
-            if (err == DALI_OK) arm_deferred_level_query();
+            if (err == DALI_OK) arm_deferred_level_query(tgt);
             set_cmd_enqueue_result(err);
             return;
         }
@@ -2868,7 +2902,7 @@ void DaliComponent::execute_command(const std::string &cmd_str)
                 return;
             }
             DaliError err = dali_control_set_level(tgt, level.level);
-            if (err == DALI_OK) arm_deferred_level_query();
+            if (err == DALI_OK) arm_deferred_level_query(tgt);
             set_cmd_enqueue_result(err);
             return;
         }

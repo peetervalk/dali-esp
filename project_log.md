@@ -36,6 +36,68 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-31 (reading back only what moved, on top of `5ee3592`)
+
+A command that leaves a level unknown used to re-read every light. It now re-reads
+those that may share a gear with its target, by the group map:
+`dali_group_map_may_share_gear()`, a set of entries in `dali_refresh_cursor.h`, and
+`lights_reached_by()` in the component. **Nothing here touched a device or a bus.**
+
+- **Host suites: 37/37,** with four new cases for the map and four for the cursor,
+  on Zig's Clang as in the entry on following couplers.
+  - On 1k's recorded layout, each group reaches itself and no other.
+  - Ten faults put into the two each failed a case.
+- **Builds.** `dali_test.yaml` and `dali_test_psram.yaml` on ESPHome 2026.12.1, the
+  second because an atomic changed; the two sites' own configs, now without rules,
+  against the working tree; and the native firmware on ESP-IDF 6.1.1.
+  `dali_test.yaml` links at 148,735 B of static RAM, 8 B more.
+
+Not covered:
+
+- `lights_reached_by()` and the arming, which no host test reaches.
+- Whether 1k's stored group map is verified. If not, every light is still read.
+
+### Verified on 2026-12-31 on 1k (couplers followed with no rules; `5ee3592`)
+
+Step 1 of *Couplers followed without a rule*, as `todo.md` had it. The operator
+took `headless_dispatch:` out of 1k's YAML, flashed it, pressed the g5 coupler on,
+held it to dim, pressed it off, and sent the log.
+
+- **Following needs no rule.** One `on-step`, three `up` and one `off` each have a
+  `followed` line, and there is no `dispatch observed` line.
+- One read fired 0.6 s after the last `up`. a0 read 100, and `DALI Group 5` went on
+  at 2 %. Off showed 0.1 s after the frame.
+- **The read took 1.4 s and published all seven lights,** six of which had not
+  moved. The entry above is the change that followed.
+
+Not covered: RECALL MAX, a scene, a direct level, a press during a scan, and a rule
+beside the coupler's own command.
+
+### Verified on 2026-12-31 on 1k (couplers followed, the `observe` rules still in; `5ee3592`)
+
+Steps 1 and 3 of *Couplers followed without a rule* in `todo.md`. The operator
+flashed 1k from `ref: dev`, pressed the g5 coupler on, held it to dim, pressed it
+off 16 s later, and sent the log. They report that it works. The ESPHome version
+was not noted. `followed` lines first appear in `5ee3592`, so the node runs it.
+
+- **Every frame was followed.** One `on-step`, four `up` 0.2 s apart, and one
+  `off`: each has a `dispatch observed` line and a `followed` line, to g5, that
+  agree.
+- **One level read for the whole hold.** It fired once, 0.6 s after the last `up`,
+  and read a0 at level 110. `DALI Group 5` went on at 2 %.
+- **Off was shown 0.1 s after the frame,** with no query.
+- **The read is of every light, not the one that moved.** All seven were asked,
+  over 1.4 s, and all seven published again. That is as before; see *P2 — Scene
+  and fade UX* in `todo.md`.
+- `Heap free (internal)` read 87 kB, and its low-water mark 78 kB.
+
+Not covered:
+
+- Following with no rule: an `observe` rule matched every one of these frames and
+  does the same thing, so this run cannot tell the two apart.
+- RECALL MAX, a scene, or a direct level. The coupler sent none.
+- A press during a scan, and a rule beside the coupler's own command.
+
 ### Verified locally on 2026-12-31 (couplers followed without a rule, on top of `2207ac6`)
 
 `dali_dispatch_follow()`, and its call in the DALI task for every event. The
