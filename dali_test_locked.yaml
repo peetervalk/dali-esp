@@ -1,0 +1,52 @@
+# CI coverage config — not a deployable firmware.
+#
+# The same component as dali_test.yaml, with a key on the shell. Everything
+# below is fictitious, as it is there.
+#
+# Why a second config: a shell with a key has no TCP port, so one config cannot
+# have both `port:` and `encryption:`. dali_test.yaml has the first, and
+# remains the config that covers every other option. This one compiles what a key
+# adds: dali_shell_lock.cpp, the locked half of dali_shell_web.cpp, and the page
+# with lock.js and noble.min.js in it. Do not grow it into a copy of the other.
+#
+# There is no `api: encryption:` here on purpose. That block loads ESPHome's
+# noise component too, and would hide a shell that had stopped loading it.
+
+esphome:
+  name: dali-test-locked
+  friendly_name: "DALI CI Test Locked"
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: esphome/components
+    components: [dali]
+
+wifi:
+  ssid: "DUMMY_COMPILE_ONLY_NETWORK"
+  password: "DUMMY-COMPILE-ONLY"
+
+api:
+
+logger:
+
+dali:
+  id: dali_bus
+  tx_pin: 18
+  rx_pin: 19
+  shell:
+    allow_commissioning: true
+    # Compile-only and public on purpose, like the API key in dali_test.yaml. A
+    # real one belongs in secrets.yaml, and is made with:
+    #   openssl rand -base64 32
+    encryption:
+      key: "CQ82og27YQTyS8yGqqKTrkPpaG5UMb20BvVeIRqurRA="
+    web:
+      port: 8080
+      allowed_hosts:
+        - dali.lan

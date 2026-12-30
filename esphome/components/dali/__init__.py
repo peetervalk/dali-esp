@@ -9,11 +9,15 @@ import esphome.config_validation as cv
 import esphome.final_validate as fv
 import esphome.pins as pins
 from esphome.components import text_sensor
-from esphome.components.esp32 import add_idf_sdkconfig_option
+from esphome.components.esp32 import (
+    add_idf_sdkconfig_option,
+    include_builtin_idf_component,
+)
 from esphome.const import (
     CONF_ID,
     CONF_INPUT,
     CONF_INVERTED,
+    CONF_KEY,
     CONF_MODE,
     CONF_NUMBER,
     CONF_OUTPUT,
@@ -21,16 +25,25 @@ from esphome.const import (
 )
 from esphome.core import CORE, EsphomeError
 
-try:
-    # ESPHome 2026.9.0+ prunes the built-in ESP-IDF component list; drivers we
-    # use must be re-included or their headers are not on the include path.
-    from esphome.components.esp32 import include_builtin_idf_component
-except ImportError:  # older ESPHome builds every driver component
-    include_builtin_idf_component = None
+# The oldest ESPHome this builds on: the first with noise-c, and the checks a key
+# must pass, as a component of its own. manifest.json says the same, but ESPHome
+# does not read that file, so CONFIG_SCHEMA checks it. An import that an older
+# release lacks belongs inside a function, or that release fails on the import
+# before it can say why.
+_MIN_ESPHOME = (2026, 9, 0)
 
 CODEOWNERS = ["@peetervalk"]
 DEPENDENCIES = ["esp32"]
-AUTO_LOAD = ["text_sensor"]
+
+
+def AUTO_LOAD(config):
+    """noise only for a shell with a key, so no other build links it here."""
+    # A falsy config is ESPHome's own tooling asking for the most there can be.
+    shell = config.get("shell") if isinstance(config, dict) else None
+    if not config or (isinstance(shell, dict) and CONF_ENCRYPTION in shell):
+        return ["text_sensor", "noise"]
+    return ["text_sensor"]
+
 
 CONF_TX_PIN          = "tx_pin"
 CONF_RX_PIN          = "rx_pin"
@@ -52,6 +65,7 @@ CONF_ALLOW_COMMISSIONING = "allow_commissioning"
 CONF_SHELL_WEB          = "web"
 CONF_WEB_PORT           = "port"
 CONF_ALLOWED_HOSTS      = "allowed_hosts"
+CONF_ENCRYPTION         = "encryption"
 
 dali_ns = cg.esphome_ns.namespace("dali")
 DaliComponent = dali_ns.class_("DaliComponent", cg.Component)
@@ -339,11 +353,14 @@ def _validate_distinct_pins(config):
 # export — on a TCP port, for a terminal in Home Assistant. The console `text:`
 # entity stays what it is: a one-shot line whose answer is one text state.
 #
-# The port is unauthenticated, the same posture as OTA and the web server. That
-# is a lower bar than physical access to the UART, so the commissioning verbs
-# are refused unless this block opts in: `commission` and the nine primitives
-# dali_cli_special_is_commissioning() marks can readdress an entire bus from one
-# typed line, and RANDOMISE cannot be undone.
+# Without a key the port is unauthenticated, the same posture as OTA and the web
+# server. That is a lower bar than physical access to the UART, so the
+# commissioning verbs are refused unless this block opts in: `commission` and the
+# nine primitives dali_cli_special_is_commissioning() marks can readdress an
+# entire bus from one typed line, and RANDOMISE cannot be undone.
+#
+# `encryption: key:` locks the browser binding with a key and turns the TCP port
+# off, which has no way to ask for one. See dali_shell_tcp.h, *Access*.
 
 # Must match DaliShellServer::WEB_SLOTS and WEB_ALLOWED_HOSTS_MAX in
 # dali_shell_tcp.h.
@@ -361,14 +378,34 @@ _WEB_PAGE = Path(__file__).resolve().parent / "web" / "shell.html"
 _WEB_REFERENCE = Path(__file__).resolve().parents[3] / "dali_commands.md"
 _WEB_REFERENCE_SLOT = "/*@dali-reference@*/null"
 
+# The page's end of a locked session, put in only when the shell has a key: the
+# exchange in lock.js, over the primitives in noble.min.js. A browser gives a
+# page served over plain HTTP no cryptography of its own. web/README.md has
+# where the second comes from and how to rebuild it.
+_WEB_LOCK = Path(__file__).resolve().parent / "web" / "lock.js"
+_WEB_NOBLE = Path(__file__).resolve().parent / "web" / "noble.min.js"
+_WEB_LOCK_SLOT = "/*@dali-lock@*/null"
 
-def _build_web_page():
-    """The page, with the reference in its slot, gzipped."""
+
+def _web_lock_script():
+    """A JS expression: the object lock.js's createLock() returns."""
+    noble = _WEB_NOBLE.read_text(encoding="utf-8")
+    lock = _WEB_LOCK.read_text(encoding="utf-8")
+    script = f"(function () {{\n{noble}\n{lock}\nreturn createLock(noble);\n}})()"
+    if "</" in script:
+        # Would close the <script> element this is put into.
+        raise EsphomeError(f"{_WEB_LOCK} and {_WEB_NOBLE} must not contain '</'")
+    return script
+
+
+def _build_web_page(locked):
+    """The page, with the reference and any lock in their slots, gzipped."""
     html = _WEB_PAGE.read_text(encoding="utf-8")
-    if html.count(_WEB_REFERENCE_SLOT) != 1:
-        raise EsphomeError(
-            f"{_WEB_PAGE} must hold {_WEB_REFERENCE_SLOT} exactly once"
-        )
+    for slot in (_WEB_REFERENCE_SLOT, _WEB_LOCK_SLOT):
+        if html.count(slot) != 1:
+            raise EsphomeError(f"{_WEB_PAGE} must hold {slot} exactly once")
+    if locked:
+        html = html.replace(_WEB_LOCK_SLOT, _web_lock_script())
     reference = _WEB_REFERENCE.read_text(encoding="utf-8")
     # A JSON string is a JS string. ensure_ascii escapes everything outside
     # ASCII, U+2028 and U+2029 included, and escaping '<' means no sequence in
@@ -407,16 +444,53 @@ def _consume_shell_sockets(config):
     The web binding adds its listener and the connections it holds while they
     are answered. Unregistered, those are borrowed from components that counted
     on them, and the pool runs out exactly when everything is busy at once.
+    A shell with a key has no TCP listener.
     """
     from esphome.components import socket
 
     socket.consume_sockets(1, "dali.shell")(config)
-    socket.consume_sockets(1, "dali.shell", socket.SocketType.TCP_LISTEN)(config)
+    if CONF_SHELL_PORT in config:
+        socket.consume_sockets(1, "dali.shell", socket.SocketType.TCP_LISTEN)(config)
     if CONF_SHELL_WEB in config:
         socket.consume_sockets(_WEB_SLOTS, "dali.shell.web")(config)
         socket.consume_sockets(
             1, "dali.shell.web", socket.SocketType.TCP_LISTEN
         )(config)
+    return config
+
+
+def _shell_encryption(value):
+    """`encryption: key:`, 32 random bytes in base64, as `api:` takes one."""
+    from esphome.components import noise
+
+    return cv.Schema(
+        {cv.Required(CONF_KEY): cv.sensitive(noise.validate_encryption_key)}
+    )(value)
+
+
+def _resolve_bindings(config):
+    """Which of the two bindings this shell has.
+
+    Without a key: the TCP port, 2323 unless it is given, and the page if `web:`
+    is there. With one: the page alone. The TCP port is the same shell with no
+    way to ask for a key, so leaving it open would leave the lock with nothing
+    to protect.
+    """
+    if CONF_ENCRYPTION not in config:
+        config.setdefault(CONF_SHELL_PORT, 2323)
+        return config
+    if CONF_SHELL_PORT in config:
+        raise cv.Invalid(
+            "the TCP port is not encrypted, so a shell with an encryption key "
+            "does not open it; remove port:, or remove encryption:",
+            path=[CONF_SHELL_PORT],
+        )
+    if CONF_SHELL_WEB not in config:
+        raise cv.Invalid(
+            "encryption locks the shell's web page and closes its TCP port, so "
+            "without web: nothing could reach the shell; add web:",
+            path=[CONF_ENCRYPTION],
+        )
     return config
 
 
@@ -431,7 +505,7 @@ def _validate_web_port(config):
     if web is None:
         return config
     port = web[CONF_WEB_PORT]
-    if port == config[CONF_SHELL_PORT]:
+    if port == config.get(CONF_SHELL_PORT):
         raise cv.Invalid(
             f"web port {port} is the shell's own TCP port; give it another",
             path=[CONF_SHELL_WEB, CONF_WEB_PORT],
@@ -463,7 +537,8 @@ _SHELL_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(DaliShellServer),
-            cv.Optional(CONF_SHELL_PORT, default=2323): cv.port,
+            # The TCP binding. 2323 when absent; see _resolve_bindings().
+            cv.Optional(CONF_SHELL_PORT): cv.port,
             # Reclaims the single session from a terminal left open and unused;
             # 0 disables it. A peer that vanished is found sooner, by TCP
             # keepalive, so 0 no longer costs the shell to a dropped connection.
@@ -476,20 +551,48 @@ _SHELL_SCHEMA = cv.All(
             # A browser front end: a page on this port, and a WebSocket from it
             # that carries the same session. Absent = no web listener.
             cv.Optional(CONF_SHELL_WEB): _WEB_SCHEMA,
+            # Encrypts the web session and lets in only a browser that holds the
+            # key. Absent = open to whoever can reach the port.
+            cv.Optional(CONF_ENCRYPTION): _shell_encryption,
         }
     ).extend(cv.COMPONENT_SCHEMA),
+    _resolve_bindings,
     _validate_web_port,
     _consume_shell_sockets,
 )
 
 
+def _validate_own_key(shell, full):
+    """The shell's key must not be the one that guards the API or OTA.
+
+    The page arrives over plain HTTP, so someone able to alter it on its way can
+    take the key typed into it. That should cost the shell, and not also Home
+    Assistant's control of the device and the right to flash it.
+    """
+    key = shell[CONF_ENCRYPTION][CONF_KEY]
+    ota = full.get("ota")
+    blocks = [("api", full.get("api"))]
+    blocks += [("ota", entry) for entry in (ota if isinstance(ota, list) else [])]
+    for name, block in blocks:
+        other = block.get(CONF_ENCRYPTION) if isinstance(block, dict) else None
+        if isinstance(other, dict) and other.get(CONF_KEY) == key:
+            raise cv.Invalid(
+                f"this is also the {name}: encryption key. Give the shell a key "
+                "of its own: openssl rand -base64 32",
+                path=[CONF_SHELL, CONF_ENCRYPTION, CONF_KEY],
+            )
+
+
 def _final_validate(config):
-    """Refuse a web port another component in this config listens on."""
+    """Refuse a web port another component in this config listens on, and a key
+    another component already uses."""
     shell = config.get(CONF_SHELL)
     if shell is None or CONF_SHELL_WEB not in shell:
         return config
     port = shell[CONF_SHELL_WEB][CONF_WEB_PORT]
     full = fv.full_config.get()
+    if CONF_ENCRYPTION in shell:
+        _validate_own_key(shell, full)
 
     holders = []
     api = full.get("api")
@@ -514,6 +617,7 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 CONFIG_SCHEMA = cv.All(
+    cv.require_esphome_version(*_MIN_ESPHOME),
     cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(DaliComponent),
@@ -551,9 +655,9 @@ CONFIG_SCHEMA = cv.All(
 async def to_code(config):
     _copy_protocol_stack()
 
-    if include_builtin_idf_component is not None:
-        # dali_phy.c.inc drives the bus timing from a gptimer.
-        include_builtin_idf_component("esp_driver_gptimer")
+    # dali_phy.c.inc drives the bus timing from a gptimer. ESPHome leaves out the
+    # IDF drivers nothing asks for.
+    include_builtin_idf_component("esp_driver_gptimer")
 
     # The TX bit clock is a GPTIMER alarm every 104 us. An ISR that is not
     # cache-safe is masked whenever the flash cache is off, which ESPHome does
@@ -625,7 +729,8 @@ async def to_code(config):
         shell = cg.new_Pvariable(shell_conf[CONF_ID])
         await cg.register_component(shell, shell_conf)
         cg.add(shell.set_dali_component(var))
-        cg.add(shell.set_port(shell_conf[CONF_SHELL_PORT]))
+        # 0 = no TCP binding, which is what a key means.
+        cg.add(shell.set_port(shell_conf.get(CONF_SHELL_PORT, 0)))
         cg.add(shell.set_idle_timeout(
             int(shell_conf[CONF_SHELL_IDLE_TIMEOUT].total_seconds)
         ))
@@ -638,10 +743,22 @@ async def to_code(config):
             cg.add(shell.set_web_port(web_conf[CONF_WEB_PORT]))
             for host in web_conf[CONF_ALLOWED_HOSTS]:
                 cg.add(shell.add_web_allowed_host(host))
-            page = _build_web_page()
+            page = _build_web_page(locked=CONF_ENCRYPTION in shell_conf)
             page_name = "dali_shell_web_page_gz"
             page_bytes = ", ".join(str(b) for b in page)
             cg.add_global(cg.RawStatement(
                 f"static const uint8_t {page_name}[{len(page)}] = {{{page_bytes}}};"
             ))
             cg.add(shell.set_web_page(cg.RawExpression(page_name), len(page)))
+
+        if CONF_ENCRYPTION in shell_conf:
+            from esphome.components import noise
+
+            cg.add_define("USE_DALI_SHELL_ENCRYPTION")
+            key = noise.decode_encryption_key(shell_conf[CONF_ENCRYPTION][CONF_KEY])
+            key_name = "dali_shell_web_key"
+            key_bytes = ", ".join(str(b) for b in key)
+            cg.add_global(cg.RawStatement(
+                f"static const uint8_t {key_name}[{len(key)}] = {{{key_bytes}}};"
+            ))
+            cg.add(shell.set_web_key(cg.RawExpression(key_name)))

@@ -18,7 +18,50 @@ At tagging:
 - re-check each label against `project_log.md` and `todo.md`
 - rename this heading to the version
 
-Nothing yet.
+Two things an upgrade can meet:
+
+- **ESPHome 2026.9.0 is the oldest version this builds on,** up from 2026.6.0.
+- **A shell given a key has no TCP port.** Nothing changes for a shell without
+  one.
+
+### Added
+
+- **`shell: encryption: key:` locks the web shell.** The page asks for the key,
+  and the session is encrypted with it: `Noise_NNpsk0_25519_ChaChaPoly_SHA256`,
+  as ESPHome's API uses. The key is 32 bytes in base64, from `openssl rand
+  -base64 32`, and may not be the `api:` or `ota:` key.
+  - The TCP port is not opened, because it is the same shell with no way to ask
+    for a key. `tools/dali-shell` does not reach a locked shell. `port:`
+    together with `encryption:` is refused, and so is `encryption:` without
+    `web:`.
+  - The page still arrives over plain HTTP, so this does not stop someone able
+    to alter traffic on the network. `commissioning_readme.md` says what it
+    does and does not cover.
+  - It adds about 12 kB to the page, which only a build with a key carries.
+  - **Unverified** on a device. The firmware ran in QEMU, against Edge and
+    against a client that breaks each rule of the exchange. The frame rules are
+    **host-tested**.
+
+### Changed
+
+- **ESPHome 2026.9.0 or newer is required.** An older one is refused with a
+  message that says so; until now the minimum was only written in
+  `manifest.json`, which ESPHome does not read. 2026.9.0 is the first release
+  with the encryption library as a component of its own. `dali_test.yaml` and
+  `dali_test_locked.yaml` compile on it.
+
+### Fixed
+
+- **Reloading the web shell could answer "the shell is busy".** The new page can
+  reach the device before the close of the old one does, when that packet is
+  lost and sent again. The page now asks again for about 3 s before it says so.
+  **Unverified** on a device; reproduced and fixed in QEMU.
+- **Leaving the web shell's page could keep the shell in use.** A browser can
+  hold on to a page it has left, so that Back is instant, with its connection
+  open. The shell then answered everyone else "busy" until `idle_timeout`. The
+  page now gives the session up as it is left, and takes one again if it is
+  brought back. **Unverified** on a device; reproduced and fixed in QEMU with
+  Edge.
 
 ## v3.2.1
 

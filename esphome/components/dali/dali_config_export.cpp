@@ -757,11 +757,20 @@ void DaliComponent::export_config_yaml(const DaliCliOut *out,
 
     if (shell != nullptr) {
         dali_cli_write(out, "  shell:\r\n");
-        dali_cli_printf(out, "    port: %u\r\n", (unsigned) shell->port);
+        if (shell->port != 0u) {
+            dali_cli_printf(out, "    port: %u\r\n", (unsigned) shell->port);
+        }
         dali_cli_printf(out, "    idle_timeout: %us\r\n",
                         (unsigned) shell->idle_timeout_s);
         dali_cli_printf(out, "    allow_commissioning: %s\r\n",
                         shell->allow_commissioning ? "true" : "false");
+        if (shell->encrypted) {
+            /* A reference, never the key: this output is pasted into files and
+             * issues. */
+            dali_cli_write(out, "    encryption:\r\n");
+            dali_cli_write(out, "      key: !secret dali_shell_key"
+                                "  # not exported; keep the key you have\r\n");
+        }
         if (shell->web_port != 0u) {
             dali_cli_write(out, "    web:\r\n");
             dali_cli_printf(out, "      port: %u\r\n", (unsigned) shell->web_port);

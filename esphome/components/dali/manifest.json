@@ -7,5 +7,5 @@
   "dependencies": [],
   "multi_conf": false,
   "requires_idf": true,
-  "esphome_version": ">=2026.6.0"
+  "esphome_version": ">=2026.9.0"
 }

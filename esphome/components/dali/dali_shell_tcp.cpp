@@ -116,23 +116,31 @@ void DaliShellServer::setup()
         return;
     }
 
-    ESP_LOGI(TAG, "DALI shell listening on port %u", (unsigned) port_);
+    if (port_ != 0u) {
+        ESP_LOGI(TAG, "DALI shell listening on port %u", (unsigned) port_);
+    }
     if (web_port_ != 0u) {
-        ESP_LOGI(TAG, "DALI shell page on http://%s.local:%u/", web_name_,
-                 (unsigned) web_port_);
+        ESP_LOGI(TAG, "DALI shell page on http://%s.local:%u/%s", web_name_,
+                 (unsigned) web_port_, web_locked() ? ", locked with a key" : "");
     }
 }
 
 void DaliShellServer::dump_config()
 {
     ESP_LOGCONFIG(TAG, "DALI Shell:");
-    ESP_LOGCONFIG(TAG, "  Port: %u", (unsigned) port_);
+    if (port_ != 0u) {
+        ESP_LOGCONFIG(TAG, "  Port: %u", (unsigned) port_);
+    } else {
+        ESP_LOGCONFIG(TAG, "  Port: none, the shell has a key");
+    }
     ESP_LOGCONFIG(TAG, "  Idle timeout: %u s", (unsigned) idle_timeout_s_);
     ESP_LOGCONFIG(TAG, "  Commissioning verbs: %s",
                   allow_commissioning_ ? "allowed" : "refused");
     if (web_port_ != 0u) {
         ESP_LOGCONFIG(TAG, "  Web port: %u (page %u bytes gzipped)",
                       (unsigned) web_port_, (unsigned) web_page_len_);
+        ESP_LOGCONFIG(TAG, "  Web sessions: %s",
+                      web_locked() ? "encrypted, key required" : "open, not encrypted");
         ESP_LOGCONFIG(TAG, "  Web hosts: its address, %s, %s", web_name_, web_name_local_);
         for (uint8_t i = 0u; i < web_allowed_host_count_; i++) {
             ESP_LOGCONFIG(TAG, "    and %s", web_allowed_hosts_[i]);
@@ -226,11 +234,27 @@ void DaliShellServer::flush_output()
         return;
     }
 
-    /* One text frame per flush, header and payload in one send, so a frame is
-     * never a segment of its own. OUT_BUF_SIZE always fits a 4-byte header. */
+    DaliWebWsOpcode opcode = DALI_WEB_WS_OP_TEXT;
+#ifdef USE_DALI_SHELL_ENCRYPTION
+    if (web_locked()) {
+        if (peer_lost_) {
+            return;
+        }
+        opcode = DALI_WEB_WS_OP_BINARY;
+        len = session_lock_.seal(reinterpret_cast<uint8_t *>(data), len,
+                                 OUT_BUF_SIZE + DALI_WEB_LOCK_TAG_LEN);
+        if (len == 0u) {
+            /* Never sent in the clear instead. */
+            mark_peer_lost(0, true);
+            return;
+        }
+    }
+#endif
+
+    /* One frame per flush, header and payload in one send, so a frame is never
+     * a segment of its own. A full buffer, sealed, still fits a 4-byte header. */
     uint8_t head[WS_HEAD_ROOM];
-    size_t head_len = dali_web_ws_frame_header(DALI_WEB_WS_OP_TEXT, (uint32_t) len,
-                                               head, sizeof(head));
+    size_t head_len = dali_web_ws_frame_header(opcode, (uint32_t) len, head, sizeof(head));
     if (head_len == 0u) {
         mark_peer_lost(0, true);
         return;
@@ -448,6 +472,7 @@ void DaliShellServer::export_config_cb(void *ctx, const DaliCliOut *out,
 
     DaliShellConfigInfo shell = {};
     shell.port                   = self->port_;
+    shell.encrypted              = self->web_locked();
     shell.idle_timeout_s         = self->idle_timeout_s_;
     shell.allow_commissioning    = self->allow_commissioning_;
     shell.web_port               = self->web_port_;
@@ -573,7 +598,7 @@ void DaliShellServer::open_listeners()
      * session is open, so a queued client sees an open socket and silence until
      * the session ends or its idle timeout fires.
      */
-    if (listen_fd_ < 0 && (int32_t) (now - listen_retry_ms_) >= 0) {
+    if (port_ != 0u && listen_fd_ < 0 && (int32_t) (now - listen_retry_ms_) >= 0) {
         listen_fd_ = open_listener(port_, 2);
         listen_retry_ms_ = now + SHELL_LISTEN_RETRY_MS;
     }
@@ -760,6 +785,9 @@ bool DaliShellServer::begin_session(int fd, ClientKind kind)
         }
         client_fd_ = -1;
         client_kind_ = ClientKind::NONE;
+#ifdef USE_DALI_SHELL_ENCRYPTION
+        session_lock_.clear();
+#endif
         if (kind == ClientKind::WEBSOCKET) {
             web_linger_fd(fd);
         } else {
@@ -772,10 +800,14 @@ bool DaliShellServer::begin_session(int fd, ClientKind kind)
     char peer[16];
     peer_text(fd, peer, sizeof(peer));
     ESP_LOGI(TAG, "Shell session opened from %s%s", peer,
-             kind == ClientKind::WEBSOCKET ? " (web)" : "");
+             kind != ClientKind::WEBSOCKET ? "" : web_locked() ? " (web, encrypted)" : " (web)");
 
     if (kind == ClientKind::WEBSOCKET) {
-        dali_web_ws_receiver_init(&ws_rx_);
+        if (web_locked()) {
+            dali_web_ws_receiver_init_locked(&ws_rx_);
+        } else {
+            dali_web_ws_receiver_init(&ws_rx_);
+        }
     } else {
         /* Is this a shell client at all? A browser can be made to send an HTTP
          * request here, and the lines of its body would run as commands; see
@@ -855,11 +887,25 @@ void DaliShellServer::session_input(const uint8_t *data, size_t len)
     }
 }
 
+/* One line of a WebSocket session, already known to be one. The prompt goes out
+ * as a frame of its own, which is how the page knows the line has finished. */
+void DaliShellServer::session_line(const uint8_t *line, size_t len)
+{
+    for (size_t k = 0u; k < len; k++) {
+        dali_shell_feed_byte(line[k]);
+    }
+    if (dali_shell_feed_byte('\n')) {
+        flush_output();
+        dali_shell_write_prompt();
+        flush_output();
+    }
+}
+
 /*
  * One byte of a WebSocket session. A text frame is exactly one line: the
  * receiver refuses CR, LF and every other byte outside 0x20-0x7E, so a frame
- * can never become two commands. The prompt goes out as a frame of its own,
- * which is how the page knows the line has finished.
+ * can never become two commands. A locked session's frames are held to the same
+ * once they are decrypted.
  */
 void DaliShellServer::session_input_ws(uint8_t byte)
 {
@@ -869,15 +915,32 @@ void DaliShellServer::session_input_ws(uint8_t byte)
         return;
 
     case DALI_WEB_WS_RX_TEXT:
-        for (uint8_t k = 0u; k < ws_rx_.payload_len; k++) {
-            dali_shell_feed_byte(ws_rx_.payload[k]);
-        }
-        if (dali_shell_feed_byte('\n')) {
-            flush_output();
-            dali_shell_write_prompt();
-            flush_output();
-        }
+        session_line(ws_rx_.payload, ws_rx_.payload_len);
         return;
+
+    case DALI_WEB_WS_RX_BINARY: {
+        /* Only a locked session's receiver returns this. */
+#ifdef USE_DALI_SHELL_ENCRYPTION
+        size_t len = 0u;
+        const char *reason = nullptr;
+        DaliWebWsCloseCode code = DALI_WEB_WS_CLOSE_INVALID_DATA;
+        if (!session_lock_.open(ws_rx_.payload, ws_rx_.payload_len, &len)) {
+            reason = "a message did not decrypt";
+            code = DALI_WEB_WS_CLOSE_LOCKED;
+        } else if (!dali_web_is_line(ws_rx_.payload, len)) {
+            reason = "a message must be one line of printable ASCII";
+        }
+        if (reason != nullptr) {
+            char peer[16];
+            peer_text(client_fd_, peer, sizeof(peer));
+            ESP_LOGW(TAG, "Closing the web session from %s: %s", peer, reason);
+            end_session(SessionEnd::WS_FAILED, code, reason);
+            return;
+        }
+        session_line(ws_rx_.payload, len);
+#endif
+        return;
+    }
 
     case DALI_WEB_WS_RX_PING:
         send_ws_control(DALI_WEB_WS_OP_PONG, ws_rx_.payload, ws_rx_.payload_len);
@@ -906,6 +969,9 @@ void DaliShellServer::session_input_ws(uint8_t byte)
             break;
         case DALI_WEB_WS_FAIL_BINARY:
             reason = "binary frames are not served";
+            break;
+        case DALI_WEB_WS_FAIL_TEXT:
+            reason = "this shell is locked, and takes encrypted frames only";
             break;
         default:
             reason = "WebSocket protocol error";
@@ -957,6 +1023,9 @@ void DaliShellServer::close_session()
         send_ws_close(ws_close_code_, ws_close_reason_);
     }
     dali_shell_detach();
+#ifdef USE_DALI_SHELL_ENCRYPTION
+    session_lock_.clear();
+#endif
 
     int fd = client_fd_;
     client_fd_ = -1;

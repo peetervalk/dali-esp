@@ -26,6 +26,10 @@
     - the shell echoes each line it runs as "> " + the line, before its output.
   Trace lines are pumped only between lines, so a command's output, from its
   echo to the prompt, is never interleaved with them.
+
+  On a shell with a key the same frames travel encrypted, as binary frames, after
+  a handshake that proves each end holds the key; see lock.js, which is put in
+  below at build time. The page asks for the key and keeps it in this browser.
 -->
 <style>
   :root {
@@ -320,6 +324,36 @@
   #cmd:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   #hint { color: var(--bad); font-size: 13px; padding: 0 16px 8px; margin: 0; background: var(--surface); }
   #hint:empty { display: none; }
+
+  /* Unlock: in place of everything that needs a session */
+  .locked nav, .locked #line, .locked #hint, .locked .view:not(#unlock) { display: none; }
+  #unlock { align-items: center; overflow: auto; padding: 24px 16px; }
+  #unlock-form {
+    display: block;
+    width: 100%;
+    max-width: 440px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  #unlock-form h2 { font-size: 16px; margin: 0 0 6px; }
+  #unlock-form p { margin: 0 0 12px; font-size: 14px; }
+  #unlock-form label { font: inherit; font-size: 13px; color: var(--text); }
+  #unlock-key {
+    display: block;
+    width: 100%;
+    margin: 4px 0 12px;
+    padding: 6px 8px;
+    font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+  }
+  #unlock-key:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #unlock-form .check { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+  #unlock-why { color: var(--bad); }
+  #unlock-why:empty { display: none; }
 </style>
 </head>
 <body>
@@ -334,6 +368,7 @@
   <span id="host"></span>
   <span id="state" class="pill" data-state="connecting">connecting</span>
   <button id="reconnect" type="button" class="primary" hidden>Reconnect</button>
+  <button id="lock" type="button" title="Disconnect, and forget the key in this browser" hidden>Lock</button>
 </header>
 
 <main>
@@ -367,6 +402,20 @@
     </div>
     <div id="map-body" class="scroll map"></div>
   </section>
+
+  <section id="unlock" class="view" aria-label="Unlock" hidden>
+    <form id="unlock-form" autocomplete="off">
+      <h2>This shell is locked</h2>
+      <p>Enter the key this device was given in its YAML, under
+        <code>shell: encryption: key:</code>.</p>
+      <p id="unlock-why" role="alert"></p>
+      <label for="unlock-key">Key</label>
+      <input id="unlock-key" type="password" autocomplete="off" autocapitalize="off"
+             autocorrect="off" spellcheck="false" enterkeyhint="go">
+      <label class="check"><input id="unlock-keep" type="checkbox"> Remember it in this browser</label>
+      <button type="submit" class="primary">Unlock</button>
+    </form>
+  </section>
 </main>
 
 <form id="line" autocomplete="off">
@@ -383,6 +432,10 @@
   // Replaced at build time with dali_commands.md as a JSON string. Left as
   // null when the page is opened from the repository.
   const REFERENCE = /*@dali-reference@*/null;
+
+  // Replaced at build time with what lock.js makes, when the shell has a key.
+  // Null means a session in the clear, which such a shell refuses.
+  const LOCK = /*@dali-lock@*/null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -502,10 +555,23 @@
    * line's echo is not its output, and goes to the terminal.
    */
   let ws = null;
+  let key = null;               // the shell's key, when it has one
+  let handshake = null;         // this connection's, until the device answers it
+  let channel = null;           // this connection's ciphers, after that
   let prompted = false;         // the shell is at its prompt
   let current = null;           // the line running now
   const queue = [];
   let session = 0;              // counts connections; caches belong to one
+  let returning = false;        // shown again before its old socket has closed
+
+  /*
+   * A reload can reach the device before the close of the page it replaced does,
+   * when that one packet is lost and sent again a second later. The shell is
+   * then busy with nobody, so "busy" is asked about again before it is shown.
+   */
+  const BUSY_RETRIES = 4;
+  const BUSY_RETRY_MS = 800;
+  let busyTries = 0;
 
   function setState(state, label) {
     stateEl.dataset.state = state;
@@ -532,7 +598,7 @@
     if (ws === null || ws.readyState !== WebSocket.OPEN || !prompted || current || !queue.length) return;
     current = queue.shift();
     prompted = false;
-    ws.send(current.line);
+    ws.send(LOCK ? channel.seal(current.line) : current.line);
     updateState();
   }
   function quietLine(c, line) {
@@ -561,6 +627,7 @@
       const done = current;
       current = null;
       prompted = true;
+      busyTries = 0;
       if (done) {
         if (done.quiet && done.pending) quietLine(done, done.pending);
         done.resolve(done.buf);
@@ -583,8 +650,89 @@
     }
   }
 
+  // ── A shell with a key ───────────────────────────────────────────────────
+  /*
+   * The key is kept for this tab, or for this browser when asked. Storage is
+   * per origin, so another device's page cannot read it.
+   */
+  const KEY_KEY = "dali-shell-key";
+  const CLOSE_LOCKED = 4001;    // DALI_WEB_WS_CLOSE_LOCKED
+
+  function eachStore(fn) {
+    ["sessionStorage", "localStorage"].forEach(function (name) {
+      try { fn(window[name], name); } catch (e) { /* the page works without */ }
+    });
+  }
+  function storedKey() {
+    let found = null;
+    eachStore(function (store) { found = found || LOCK.parseKey(store.getItem(KEY_KEY)); });
+    return found;
+  }
+  function forgetKey() {
+    key = null;
+    eachStore(function (store) { store.removeItem(KEY_KEY); });
+  }
+  function askForKey(why) {
+    document.body.classList.add("locked");
+    $("unlock").hidden = false;
+    $("lock").hidden = true;
+    reconnectBtn.hidden = true;
+    setState("closed", "locked");
+    $("unlock-why").textContent = why || "";
+    $("unlock-key").value = "";
+    $("unlock-key").focus();
+  }
+  $("unlock-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    const value = $("unlock-key").value.trim();
+    const parsed = LOCK.parseKey(value);
+    if (!parsed) {
+      $("unlock-why").textContent = "That is not a key. It is 44 characters long and ends in =.";
+      return;
+    }
+    forgetKey();
+    key = parsed;
+    const keepIn = $("unlock-keep").checked ? "localStorage" : "sessionStorage";
+    eachStore(function (store, name) { if (name === keepIn) store.setItem(KEY_KEY, value); });
+    $("unlock-key").value = "";
+    connect();
+  });
+  $("lock").addEventListener("click", function () {
+    const sock = ws;
+    forgetKey();
+    if (sock) sock.close(1000);
+    else askForKey();
+  });
+
+  /* One frame from a locked shell: the device's answer to the handshake first,
+   * then sealed output. */
+  function onLockedFrame(sock, data) {
+    let output;
+    try {
+      if (!(data instanceof ArrayBuffer)) throw new Error("it was not encrypted");
+      if (channel === null) {
+        channel = handshake.finish(new Uint8Array(data));
+        handshake = null;
+        sock.send(channel.seal(""));   // proves this browser is here now
+        document.body.classList.remove("locked");
+        $("unlock").hidden = true;
+        $("lock").hidden = false;
+        cmd.focus();
+        return;
+      }
+      output = channel.open(new Uint8Array(data));
+    } catch (e) {
+      // Not from the device that holds the key, or altered on the way.
+      note("Closing: a message from the device could not be trusted (" + e.message + ").");
+      sock.close(1000);
+      return;
+    }
+    onFrame(output);
+  }
+
   function connect() {
     if (ws) return;
+    if (LOCK && key === null) { askForKey(); return; }
     reconnectBtn.hidden = true;
     setState("connecting", "connecting");
     partial = null;
@@ -600,26 +748,71 @@
     ws = sock;
     session++;
     prompted = false;
-    sock.onopen = function () { updateState(); };
+    handshake = null;
+    channel = null;
+    sock.binaryType = "arraybuffer";
+    sock.onopen = function () {
+      if (LOCK) {
+        handshake = LOCK.start(key);
+        sock.send(handshake.hello);
+      }
+      updateState();
+    };
     sock.onmessage = function (ev) {
-      if (typeof ev.data === "string") onFrame(ev.data);
+      if (ws !== sock) return;
+      if (LOCK) onLockedFrame(sock, ev.data);
+      else if (typeof ev.data === "string") onFrame(ev.data);
     };
     sock.onclose = function (ev) {
       if (ws !== sock) return;
+      const letIn = channel !== null;
       ws = null;
+      handshake = null;
+      channel = null;
       prompted = false;
       const gone = new Error("disconnected");
       if (current) { current.reject(gone); current = null; }
       while (queue.length) queue.shift().reject(gone);
       sendBtn.disabled = true;
+      if (returning) {
+        returning = false;
+        connect();
+        return;
+      }
+      if (ev.code === 1013 && busyTries < BUSY_RETRIES) {
+        busyTries++;
+        setState("connecting", "connecting");
+        setTimeout(connect, BUSY_RETRY_MS);
+        return;
+      }
       const why = ev.reason || closeText(ev.code);
       note("Disconnected" + (why ? ": " + why : "") + (ev.code ? " (" + ev.code + ")" : "") + ".");
       setState("closed", ev.code === 1013 ? "busy" : "disconnected");
       reconnectBtn.hidden = false;
       Help.disconnected();
       BusMap.stateChanged();
+      if (LOCK && ev.code === CLOSE_LOCKED && !letIn) {
+        forgetKey();
+        askForKey("The device refused that key.");
+      } else if (LOCK && key === null) {
+        askForKey();             // the Lock button
+      }
     };
   }
+
+  /*
+   * A browser can keep a page it has left, to show it again on Back, and then
+   * leaves its socket open: the shell stays in use by nobody until the idle
+   * timeout. So the page gives the session up as it is left, and takes one
+   * again if it is brought back.
+   */
+  window.addEventListener("pagehide", function () { if (ws) ws.close(1000); });
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) return;
+    busyTries = 0;
+    if (ws) returning = true;
+    else connect();
+  });
 
   // ── Command line ─────────────────────────────────────────────────────────
   let history = load(HISTORY_KEY, []);
@@ -699,7 +892,7 @@
     if (!sel || sel.isCollapsed) cmd.focus({ preventScroll: true });
   });
 
-  reconnectBtn.addEventListener("click", connect);
+  reconnectBtn.addEventListener("click", function () { busyTries = 0; connect(); });
   $("clear").addEventListener("click", function () {
     out.textContent = "";
     partial = null;
@@ -1425,8 +1618,9 @@
     return { show: show, stateChanged: stateChanged };
   })();
 
-  connect();
+  if (LOCK) key = storedKey();
   cmd.focus();
+  connect();
 })();
 </script>
 </body>

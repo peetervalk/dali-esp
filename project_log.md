@@ -36,6 +36,67 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-30 (a key on the web shell, on top of `434757f`)
+
+`shell: encryption: key:`, the page's two reconnect fixes, and ESPHome 2026.9.0
+as the minimum. **Nothing here touched a device or a bus.** The firmware ran in
+QEMU (Espressif 9.2.2, 20260417) on emulated Ethernet, built on ESPHome
+2026.12.1; the browser was Edge.
+
+- **Host suites: 35/35,** six new cases in `test_web` among them. This machine
+  has no MSYS2, so they were built with Clang (Zig 0.17.1) from a scratch
+  directory. Clang warns about three lines of `test_web.c` and
+  `test_discovery.c` that GCC does not; `-Werror` was off for that reason only.
+- **The page's cryptography agrees with others'.** X25519 against RFC 7748,
+  section 6.1, and against Python's `cryptography` over 300 random pairs;
+  SHA-256, HMAC and ChaCha20-Poly1305 against their published vectors; the
+  whole handshake against Python's `noiseprotocol`, and against noise-c on the
+  emulated device.
+- **A client that breaks the rules gets nothing, 17 checks.**
+  - Refused with 4001: a wrong key, ESPHome's own API prologue, a hello of any
+    other length, a recorded hello replayed, an altered message, and a message
+    sent twice.
+  - Refused with 1003: a line in the clear, before the handshake and after it.
+    Refused with 1007: a sealed message holding two lines. None of the lines
+    ran.
+  - A connection that never proves the key is dropped after 10 s, and the shell
+    was free to a browser with the key meanwhile.
+  - Two browsers that both finish the handshake: one gets the session, the
+    other is told it is busy, and the first carries on.
+  - Port 2323 is closed. `export config` prints neither the key nor a port.
+- **The page, 15 checks with a key and 10 without.** It asks for the key, says
+  when one is refused, forgets it on **Lock**, and keeps it when told to.
+  Terminal, Help and Map work the same either way.
+- **Cost.** 12.1 kB more page (61,941 B against 49,847 B, gzipped). A session
+  held under 600 B of heap, and free heap was level over 60 sessions and 60
+  refusals. The handshake left 9,492 B of the session task's 12,288 B stack
+  unused. Static RAM grew by 16 B.
+- **Two faults found on the way, both older than the key.**
+  - A reload was answered "busy" whenever the old page's closing frame was lost.
+    A packet capture showed that frame sent again 1.2 to 1.5 s later in each
+    case. The page now asks again: 24 of 24 reloads.
+  - Edge kept a page it had left, with its socket open and no closing frame for
+    the 50 s it was watched. The page now closes it when left: the shell was
+    free in 0.3 s, 16 times of 16, and Back took it up again.
+- **One fault in the new code, found by `dali_test_locked.yaml`.** With no `api:
+  encryption:`, nothing pulled `noise_rand_bytes()` into the link, and the build
+  failed. That is why that config has none.
+- **Not ESPHome's handshake class.** `NoiseResponderHandshake` moves the loop's
+  timing, and takes a key pair from a global slot the API server fills, without
+  a lock. The shell runs on a task of its own. `dali_shell_lock.h` has the rest.
+- **Builds.** `dali_test.yaml` and `dali_test_locked.yaml` compile on ESPHome
+  2026.12.1 (ESP-IDF 6.1.1) and on 2026.9.0 (5.5.5), `dali_test_psram.yaml` on
+  2026.12.1, and the native firmware on ESP-IDF 6.1.1. 2026.6.0 is refused with
+  `This component requires at least ESPHome version 2026.9.0`.
+
+Not covered:
+
+- A device, Wi-Fi, or a bus. QEMU's timing says nothing about a real chip's, so
+  the 40 ms the handshake took there is not a figure.
+- Any browser but Edge, and any phone.
+- A verb that waits on the bus over a locked session. The emulated bus has no
+  gear, so `discover` was not run to its end.
+
 ### Verified on 2026-12-17 (`release-packaging.yml` from a tag push, `v3.2.1` at `c2c3b84`)
 
 The first tag push to run the release job, which the `v3.2.1` CHANGELOG entry
@@ -3879,6 +3940,53 @@ cleared by the 2026-08-14 entry above):
 ---
 
 # Investigations
+
+## Can the web page be the main configuration? — prototyped 2026-12-30
+
+The operator set the direction: configuration in the web page, the terminal
+second, the Home Assistant scheme deprecated. Two things decided whether that
+fits inside ESPHome, and both were prototyped in a scratch copy of `434757f`.
+Nothing in the tree changed, and nothing here touched a device or a bus.
+
+**A light can be added without a recompile.** ESPHome 2026.12.1 refuses to
+create entities at run time, so 16 spare lights were compiled in, hidden. At
+boot, before the lights' own `setup()`, each was given a name and target from
+NVS. The build ran in QEMU (Espressif 9.2.2, 20260417) on emulated Ethernet,
+and `aioesphomeapi` connected over the encrypted API:
+
+| Boot | Edit made before it | Lights listed |
+|---|---|---|
+| 1 | none | `YAML light` |
+| 2 | add `Kitchen` (g5) and `Hall lamp` (a12) | `YAML light`, `Kitchen`, `Hall lamp` |
+| 3 | remove `Kitchen`, rename `Hall lamp` to `Hallway` | `YAML light`, `Hallway` |
+
+- Unused spares were never listed.
+- `export config` over TCP listed `Hallway` with its target, with no change to
+  the exporter.
+- The rename changed the entity key, `0x4c43f63a` to `0xc919e691`.
+- Each boot was a cold start of the emulator. **A software restart crashes
+  there,** in ESP-IDF's `esp_intr_alloc()`, before any component starts. A
+  control run with no edit crashed the same way. Both ran the prototype build,
+  so it does not show that the released firmware restarts cleanly in QEMU.
+- An earlier run lost the second of two edits. The test had disconnected before
+  the firmware received it; waiting for each to be confirmed fixed that.
+
+**The page can hold an encrypted session.** A page on a plain-HTTP origin in
+Edge ran the client side of `Noise_NNpsk0_25519_ChaChaPoly_SHA256` with the
+noble libraries (curves 2.5.2, hashes 2.5.1, ciphers 2.5.0).
+
+- `isSecureContext` was false and `crypto.subtle` undefined, so the page must
+  bring its own.
+- The handshake took 50 ms, and three lines went out and came back.
+- A wrong key and a wrong prologue were both refused.
+- The other end was Python's `noiseprotocol`, not ESPHome's responder.
+
+**Sizes.** The page grows from 47,776 B to 65,770 B gzipped. A spare light
+takes 312 B of static RAM. The unmodified `dali_test.yaml` links at 146,167 B of
+180,736 B.
+
+The design that follows from this is in `todo.md`, Part 3, *The web interface
+as the main configuration*.
 
 ## python-dali 1.0 and Tridonic's Home Assistant integration, read against the open items — 2026-12-02
 

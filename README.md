@@ -76,6 +76,9 @@ The native ESP-IDF serial firmware passes no persistence hooks at all, so a back
      `http://<name>.local:8080/`. It is the same shell, with a command
      reference beside it and a map of what `discover` found. It is also the
      session the TCP port gives, so one of the two is connected at a time.
+     To let in only whoever has a key, and encrypt the session, set
+     `encryption:` under `shell:`; that closes the TCP port. See
+     [commissioning_readme.md](commissioning_readme.md), *Or lock the shell*.
    - **From a terminal.** Run [tools/dali-shell](tools/dali-shell) from any host
      that can reach the device — standard library only, nothing to install, and
      it drops straight into the HA "Advanced SSH & Web Terminal" add-on. Copy it

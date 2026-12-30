@@ -71,8 +71,9 @@ the control/protocol APIs.
 | `dali_shell` | `components/dali` | Every CLI verb, the blocking transport, and session caches; one implementation every front end runs |
 | `dali_web` | `components/dali` | HTTP and WebSocket parsing for a browser binding; pure functions, no socket, host-tested |
 | `dali_diag` | `main/` | UART0 binding for the shell; moves bytes only |
-| `dali_shell_tcp` | `esphome/components/dali` | TCP binding for the shell: one session, idle timeout, policy from YAML. Refuses a peer that opens with an HTTP request. Owns the `select()` loop and the session both network bindings share |
+| `dali_shell_tcp` | `esphome/components/dali` | TCP binding for the shell: one session, idle timeout, policy from YAML. Refuses a peer that opens with an HTTP request. Not opened when the shell has a key. Owns the `select()` loop and the session both network bindings share |
 | `dali_shell_web` | `esphome/components/dali` | Browser binding for the shell, from `shell: web:`: serves `web/shell.html` from flash, upgrades `/ws` to the session. Moves bytes; `dali_web` decides what they mean |
+| `dali_shell_lock` | `esphome/components/dali` | The key on the web shell, from `shell: encryption:`: Noise over noise-c, on the shell task. Its other end is `web/lock.js`; `web/README.md` has how `noble.min.js` is made |
 | `main.c` | `main/` | App entry point |
 
 ### Device Type Coverage
@@ -270,6 +271,10 @@ resolves `type: local` against `esphome/components`, so it compiles the working
 tree by construction. It also declares every platform and every optional block
 on purpose. An option added to the schema but not to `dali_test.yaml` is an
 option nothing compiles, so extend that file in the same change.
+
+**`dali_test_locked.yaml` is the same tree with a key on the shell.** A key
+closes the TCP port, so one config cannot cover both. Compile it too when a
+change touches the shell bindings, the page or `lock.js`.
 
 **`dali_test_psram.yaml` is the same tree with PSRAM on.** There ESP-IDF
 compiles the ESP32 and ESP32-S3 with `-mdisable-hardware-atomics`, so

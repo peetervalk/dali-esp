@@ -28,7 +28,8 @@ namespace dali {
  * back-reference to a front end it otherwise knows nothing about.
  */
 struct DaliShellConfigInfo {
-  uint16_t port;
+  uint16_t port;       // 0 when the TCP binding is off
+  bool     encrypted;  // `encryption:` is set; the key itself is not passed
   uint32_t idle_timeout_s;
   bool     allow_commissioning;
   // The `web:` sub-block. web_port is 0 when there is none.

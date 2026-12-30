@@ -141,12 +141,39 @@ page works, at phone width, with nothing fetched from the internet.
 `dali_shell_web.cpp` raised above the node's free heap, both the page and an
 upgrade should get `503`, with a WARN that gives the free heap and the floor.
 
-### ESPHome version range
+**Leaving the page, and coming back.** Open the page, go to another site in
+the same tab, and within a few seconds connect with `tools/dali-shell`.
+**Expected:** it connects at once, and the device log shows the page's session
+closed when the page was left. Close that client and press Back: the page is
+`ready` again. Try a phone too: its browser keeps pages the same way.
 
-- **Establish the `manifest.json` floor of `>=2026.6.0`.** Compile
-  `dali_test.yaml` on 2026.6.0 with `uvx --from esphome==2026.6.0 esphome
-  compile dali_test.yaml`, which leaves the pinned `.venv` alone. If it fails,
-  raise the floor to the oldest version that compiles, and record which one.
+### The locked web shell
+
+`shell: encryption:` has run in QEMU only; see `project_log.md`, 2026-12-30. No
+bus traffic is needed for steps 1–6.
+
+1. Make a key with `openssl rand -base64 32` and put it in the node's
+   `secrets.yaml`. Under `shell:`, add `encryption:` with `key: !secret
+   dali_shell_key`, and remove `port:`. Flash the node.
+2. **Expected in the boot log:** `DALI shell page on http://<host>.local:8080/,
+   locked with a key`, and no line about port 2323.
+3. Open the page. It asks for a key and shows nothing else. Enter one with a
+   character changed: `The device refused that key.`, and a WARN with the
+   browser's address.
+4. Enter the right key. The terminal opens. Note how long it takes; QEMU says
+   nothing about a real chip's speed. Reload: it opens without asking.
+5. Tick **Remember**, close the browser, and open the page again: no question.
+   Press **Lock**: it asks again, and still does after a reload.
+6. Run `python3 dali-shell --host <host>`. It must not connect.
+7. Run `discover` and use the Map, as on an unlocked node. The output must be
+   the same, and no slower to the eye.
+8. Repeat 3 and 4 in Firefox, in a phone's browser, and on the access point at
+   `http://192.168.4.1:8080/`.
+
+Leave a `Heap free (internal)` sensor running throughout. In QEMU a locked
+session held under 600 B, and connecting cost about 1.8 kB for a moment.
+
+Run steps 3 and 4 again after rebuilding `web/noble.min.js`.
 
 ### `export config` validates
 
@@ -1288,8 +1315,15 @@ that is not collision-safe single-master arbitration. Say so in the README and
 
 ### Before tagging the next release
 
-Nothing yet. A `dev` change that makes a comment in `dali-starter.yaml` or the
-README example wrong goes here.
+A `dev` change that makes a comment in `dali-starter.yaml` or the README example
+wrong goes here.
+
+- **Decide whether `dali-starter.yaml` and the README example set `shell:
+  encryption:`.** Their comments say both ports are unauthenticated. That stays
+  true of what they configure, but a key is now the better answer. Setting one
+  makes `!secret dali_shell_key` a new line in every installer's
+  `secrets.yaml`, and closes the port `tools/dali-shell` uses.
+- **Say at the top of the release's section** that it needs ESPHome 2026.9.0.
 
 ### Every release
 
@@ -1318,16 +1352,23 @@ README example wrong goes here.
 - **Re-measure the README's memory table.**
   - Compile `dali_test.yaml` with and without its `shell:` block.
   - Then update the RAM line in the hardware table.
-- **Bump `manifest.json`** if the version range item in Part 1 moved the floor.
+- **Compile `dali_test.yaml` on the oldest ESPHome supported,** which is
+  `_MIN_ESPHOME` in `__init__.py` and `esphome_version` in `manifest.json`. If
+  it fails, move both. Nothing in CI builds it.
 
 ### Standing
 
-- **Enforce, or document, the ESPHome version range.** `idf-build.yml` pins
-  IDF 6.1.1 and `esphome-build.yml` builds the `uv.lock` pin, so each fails as
-  soon as its own version stops building. The range `manifest.json` claims is
-  still advisory between those points: `release-packaging.yml` builds the
-  latest ESPHome only at a tag, and nothing builds the floor. The two builds
-  compile the same `components/dali` C with different toolchains.
+- **Only the ends of the ESPHome version range are watched.** The component
+  refuses an ESPHome older than its minimum. `idf-build.yml` pins IDF 6.1.1 and
+  `esphome-build.yml` builds the `uv.lock` pin, so each fails as soon as its own
+  version stops building. `release-packaging.yml` builds the latest ESPHome only
+  at a tag, and nothing builds the minimum but the release checklist. The two
+  builds compile the same `components/dali` C with different toolchains.
+- **Consider ESPHome 2026.12 as the minimum at the next major tag.** It is the
+  first on ESP-IDF 6.1.1, so the C would no longer have to compile on 5.5, and
+  the second branch of `entity_name()` in `dali_component.h` could go. It came
+  out on 2026-12-16, so moving there now would force an update on nearly every
+  installation.
 - **Keep local filenames hyphenated in all documentation.** Re-check
   `dali_commands.md`, which tracks both verb surfaces, whenever either table
   changes.
@@ -1395,6 +1436,79 @@ has it, and keep the GPIO path for the rest.
 **Verification.** *Bus timing with a logic analyzer*, plus a bench check:
 stream frames while forcing NVS commits, as the 2026-09-25 stack review
 proposed for TX, and compare decoded frames against a capture.
+
+## The web interface as the main configuration
+
+**Direction, set by the operator on 2026-12-30:** the web page is where a
+device is configured. The terminal comes second, and the Home Assistant
+console, buttons and Target Address go, as *Removing the Home Assistant
+console and buttons* below already plans. The key on the shell is built; see
+Part 1, *The locked web shell*. No later step is approved yet; each is a
+software-stack change and waits for an explicit go-ahead.
+
+This builds on *A browser GUI for the shell*, below. Its rule stands: the page
+is a client of shell verbs and implements none itself.
+
+### What moves
+
+| Setting | Where it is set |
+|---|---|
+| Which DALI lights exist, their names, targets, level limits and curve | The page, on spare light entities |
+| Dispatch rules | The page |
+| Input sensors | The page, if spare sensors prove out; see *Not settled* |
+| Wi-Fi, API, OTA, `tx_pin`, `rx_pin`, `shell:`, how many spares | YAML |
+
+- **ESPHome refuses to create an entity at run time,** by `static_assert`. A
+  spare is compiled in hidden, and is given a name and a target from flash at
+  boot. The prototype did this on ESPHome 2026.12.1 in QEMU; see
+  `project_log.md`, 2026-12-30.
+- **A change is saved, then applied by a restart.** ESPHome decides an entity's
+  visibility once per boot, and the light, sensor and dispatch tables are read
+  without a lock because nothing changes them after `setup()`. One save per
+  restart also keeps NVS commits rare; see *P0 — The RX edge interrupt is not
+  IRAM-safe*.
+- **A name is fixed when the light is added.** ESPHome derives the entity's key
+  from its name, so renaming it on the device makes a new entity in Home
+  Assistant. Rename it in Home Assistant instead, and have the page say so.
+- **YAML entities keep working,** beside the spares. A name or target already
+  used by one is refused.
+- **`export config` stays the backup.** It reads live state, so it lists
+  configured spares unchanged. ESPHome's `store_yaml` cannot see them.
+
+**Cost, measured:** 312 B of static RAM per spare light: 148 B of `LightState`,
+128 B of `DaliLightOutput`, and a 36 B record. Sixteen take about
+5 kB. One for every target (64 + 16 + 1) takes about 25 kB of the 34.5 kB that
+`dali_test.yaml` leaves free. `MAX_LIGHT_ENTITIES` is 32 today; see *P1 — Entity
+limits fail silently*.
+
+**The risk:** naming a spare calls `EntityBase::configure_entity_()`, which is
+protected and meant for generated code. A subclass of `LightState` reaches it,
+but an ESPHome release can change it without notice. CI builds the pin, and
+`release-packaging.yml` the latest, so a break shows at build time.
+
+### Order of work
+
+1. Dispatch rules: shell verbs to list, add, remove and save, then the page.
+2. Spare lights: the same, with **Add to Home Assistant** on the Map.
+3. Spare sensors.
+4. Remove the Home Assistant scheme, at the major tag.
+
+**A terminal for a locked shell** can come at any point. `tools/dali-shell`
+would speak WebSocket and the handshake to the web port. It uses only the
+Python standard library, which has no X25519 and no ChaCha20-Poly1305, so it
+would carry its own or gain a dependency.
+
+### Not settled
+
+- **Spare sensors.** Unit and device class are indexes into tables made at
+  build time. A fixed set of kinds (occupancy, lux, temperature, humidity)
+  should work; not tried.
+- **Home Assistant's side of a removed light.** Only the client library was
+  used. Whether the old entity goes or stays unavailable needs a look.
+- **The restart itself.** Not tested: a software restart crashes this firmware
+  in QEMU, in ESP-IDF's interrupt setup, with or without an edit. The prototype
+  was power-cycled instead. Check a restart on a board.
+- **Heap per spare.**
 
 ## A browser GUI for the shell
 
@@ -1588,9 +1702,10 @@ covers `ws:` needs checking in each browser first.
 The session takes the same `DALI_SHELL_ALLOW_*` policy as the TCP binding. The
 page greys out what the policy refuses. It never decides that itself.
 
-There is no HTTPS and no real authentication: a TLS handshake needs on the
-order of 30–40 kB of heap. Trust stays where the TCP shell and OTA already
-are: anyone who can reach the port on the LAN.
+There is no HTTPS: a TLS handshake needs on the order of 30–40 kB of heap.
+Without a key, trust stays where the TCP shell and OTA already are: anyone who
+can reach the port on the LAN. `shell: encryption:` narrows that to whoever has
+the key. `dali_shell_tcp.h`, *Access*, says what it does not cover.
 
 ### Content
 

@@ -39,8 +39,9 @@
  * show the device's own page in an invisible frame, where its socket passes
  * both checks, and steer the operator's clicks into it.
  *
- * Nothing here authenticates anyone. Whoever can reach the port on the LAN can
- * use the shell, as with the TCP shell and OTA.
+ * These checks authenticate nobody. Without a key, whoever can reach the port on
+ * the LAN can use the shell, as with the TCP shell and OTA. A binding given a key
+ * locks the WebSocket; see "A locked session" below.
  */
 
 #include <stdbool.h>
@@ -295,7 +296,34 @@ size_t dali_web_format_refusal(DaliWebRefusal refusal, char *out, size_t cap);
  *   - ping, pong and close. Binary and continuation frames are refused.
  *
  * Anything else fails the connection with the close code the RFC assigns.
+ *
+ * ── A locked session ────────────────────────────────────────────────────────
+ *
+ * A binding configured with a key runs Noise_NNpsk0_25519_ChaChaPoly_SHA256
+ * inside the WebSocket, with the browser as initiator. Every data frame is then
+ * binary, and text is what is refused:
+ *
+ *   browser  DALI_WEB_LOCK_HELLO_LEN bytes: its ephemeral key and a tag that
+ *            only a holder of the key can make
+ *   device   the same, which proves to the page that the device holds the key
+ *   browser  an empty message, sealed. A recorded hello can be replayed; this
+ *            cannot, so the binding opens no session before it
+ *   both     one sealed message per frame: a line from the browser, a run of
+ *            output from the device
+ *
+ * The cipher is the binding's, so that this file keeps no dependency. What is
+ * here is which frames a locked session takes, and dali_web_is_line(), because
+ * a decrypted payload has not been through the receiver's own check that it is
+ * one line. Control frames stay in the clear.
  * --------------------------------------------------------------------------*/
+
+/* Mixed into the handshake, so one recorded from the native API, which uses the
+ * same Noise pattern, is no use here even where the two keys are equal. The
+ * page's lock.js holds the same string. */
+#define DALI_WEB_LOCK_PROLOGUE     "dali-esp shell 1"
+#define DALI_WEB_LOCK_KEY_LEN      32u
+#define DALI_WEB_LOCK_HELLO_LEN    48u   /* an X25519 public key and a tag */
+#define DALI_WEB_LOCK_TAG_LEN      16u   /* what sealing adds to a message */
 
 typedef enum {
     DALI_WEB_WS_OP_CONTINUATION = 0x0,
@@ -316,11 +344,13 @@ typedef enum {
     DALI_WEB_WS_CLOSE_INVALID_DATA = 1007,  /* text that is not a shell line */
     DALI_WEB_WS_CLOSE_TOO_BIG      = 1009,
     DALI_WEB_WS_CLOSE_TRY_AGAIN    = 1013,  /* the shell is busy */
+    DALI_WEB_WS_CLOSE_LOCKED       = 4001,  /* the browser does not hold the key */
 } DaliWebWsCloseCode;
 
 typedef enum {
     DALI_WEB_WS_RX_MORE = 0,  /* frame not complete */
     DALI_WEB_WS_RX_TEXT,      /* `payload` holds one line, NUL-terminated */
+    DALI_WEB_WS_RX_BINARY,    /* a locked session: `payload` is still sealed */
     DALI_WEB_WS_RX_PING,      /* answer with a pong carrying `payload` */
     DALI_WEB_WS_RX_PONG,      /* nothing to do */
     DALI_WEB_WS_RX_CLOSE,     /* the peer closed: answer with a close, end the session */
@@ -338,6 +368,7 @@ typedef enum {
     DALI_WEB_WS_FAIL_TOO_LONG,
     DALI_WEB_WS_FAIL_NOT_A_LINE,       /* a text byte outside 0x20-0x7E */
     DALI_WEB_WS_FAIL_CLOSE_PAYLOAD,    /* a close payload of one byte */
+    DALI_WEB_WS_FAIL_TEXT,             /* text on a locked session */
 } DaliWebWsFailure;
 
 typedef struct {
@@ -354,11 +385,23 @@ typedef struct {
         uint8_t          len;
         uint8_t          pos;
         uint8_t          mask[4];
+        bool             locked;
         DaliWebWsRxEvent terminal;
     } rx;
 } DaliWebWsReceiver;
 
 void dali_web_ws_receiver_init(DaliWebWsReceiver *rx);
+
+/* For a locked session: binary frames are taken and text is refused. */
+void dali_web_ws_receiver_init_locked(DaliWebWsReceiver *rx);
+
+/*
+ * True when `data` may be fed to the shell as one line: every byte printable
+ * ASCII, 0x20-0x7E, so no CR or LF can make it two. The receiver holds text
+ * frames to this itself. A locked session's binding asks it of each message it
+ * has decrypted. An empty line is a line.
+ */
+bool dali_web_is_line(const uint8_t *data, size_t len);
 
 /*
  * Feed one byte from the client. A complete frame returns its event, and the

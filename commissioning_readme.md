@@ -410,6 +410,28 @@ bus. `dali-starter.yaml` enables it because commissioning is what that firmware
 is for. Set it to `false` on anything left flashed on a shared network:
 RANDOMISE cannot be undone.
 
+**Or lock the shell.** `encryption:` under `shell:` gives it a key:
+
+```yaml
+dali:
+  shell:
+    encryption:
+      key: !secret dali_shell_key   # openssl rand -base64 32
+    web:
+      port: 8080
+```
+
+- The page asks for the key, and its session is encrypted. Nobody without the
+  key gets one.
+- The TCP port is closed, so `tools/dali-shell` and `nc` do not connect. The
+  page has the same terminal. Remove any `port:` line under `shell:`.
+- Use a key of its own. The build refuses the `api:` or `ota:` key.
+- The page itself still arrives over plain HTTP. The key keeps out whoever does
+  not have it, and whoever only listens. It does not stop someone who can alter
+  traffic on your network from altering the page and taking the key when you
+  type it.
+- `allow_commissioning` still applies to whoever has the key.
+
 A web page cannot drive the shell through a browser. A connection that opens
 with an HTTP request is closed before any of its lines runs, and the device log
 names the address it came from. Releases up to `v2.0.0` lack this: there, a

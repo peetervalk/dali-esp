@@ -11,7 +11,8 @@
  *
  * Two bindings share one task and one session:
  *
- *   TCP   a raw line protocol on `port`, for `nc` and tools/dali-shell;
+ *   TCP   a raw line protocol on `port`, for `nc` and tools/dali-shell. Off
+ *         when the shell has a key;
  *   web   optional, on `web: port:`. GET / serves one page from flash, and
  *         GET /ws upgrades to a WebSocket that carries the session.
  *
@@ -48,11 +49,19 @@
  *
  * ── Access ─────────────────────────────────────────────────────────────────
  *
- * Both ports are unauthenticated. It is the same trust posture as OTA and the
- * ESPHome web server: whoever can reach the port can drive the bus. Because
- * that is a lower bar than physical access to the UART, commissioning verbs are
- * refused unless the YAML opts in with `allow_commissioning: true`, and that
- * one policy covers both bindings.
+ * Without a key both ports are unauthenticated. It is the same trust posture as
+ * OTA and the ESPHome web server: whoever can reach the port can drive the bus.
+ * Because that is a lower bar than physical access to the UART, commissioning
+ * verbs are refused unless the YAML opts in with `allow_commissioning: true`,
+ * and that one policy covers both bindings.
+ *
+ * With `encryption: key:` the WebSocket is encrypted and only a browser holding
+ * the key gets a session; dali_web.h, "A locked session", has the exchange. The
+ * TCP port is not opened at all, because it is the same shell and has no such
+ * exchange. An upgrade then waits in its slot until the browser has proved the
+ * key, so one that never does cannot keep the session from anyone. The page
+ * itself still arrives over plain HTTP: this keeps out whoever lacks the key and
+ * whoever only listens, not someone able to alter the page on its way.
  *
  * A browser can reach the TCP port too, on behalf of any page it has open: a
  * cross-site form or no-cors fetch POSTs here without a preflight, and the
@@ -71,6 +80,8 @@
 
 #include "dali_component.h"
 
+#include "dali_shell_lock.h"
+
 extern "C" {
 #include "../../../components/dali/dali_web.h"
 }
@@ -83,6 +94,7 @@ namespace dali {
 class DaliShellServer : public Component {
  public:
   void set_dali_component(DaliComponent *parent) { parent_ = parent; }
+  // 0 leaves the TCP binding out.
   void set_port(uint16_t port) { port_ = port; }
   void set_idle_timeout(uint32_t seconds) { idle_timeout_s_ = seconds; }
   void set_allow_commissioning(bool allow) { allow_commissioning_ = allow; }
@@ -96,6 +108,10 @@ class DaliShellServer : public Component {
     web_page_ = gzipped;
     web_page_len_ = len;
   }
+#ifdef USE_DALI_SHELL_ENCRYPTION
+  // DALI_WEB_LOCK_KEY_LEN bytes that outlive this object.
+  void set_web_key(const uint8_t *key) { web_key_ = key; }
+#endif
 
   // How many names `allowed_hosts` may list. __init__.py holds the same limit.
   static constexpr uint8_t WEB_ALLOWED_HOSTS_MAX = 8;
@@ -125,15 +141,23 @@ class DaliShellServer : public Component {
   };
 
   // A web connection that is not the session: one being read up to the end of
-  // its request head, or one already answered and being read to its close so
-  // that closing it does not reset what was sent.
+  // its request head, one upgraded on a locked shell and not yet let in, or one
+  // already answered and being read to its close so that closing it does not
+  // reset what was sent.
   struct WebSlot {
-    enum class State : uint8_t { HEAD, DRAIN };
+    enum class State : uint8_t { HEAD, LOCKED, DRAIN };
     int            fd{-1};
     State          state{State::HEAD};
     uint32_t       opened_ms{0};
     uint32_t       deadline_ms{0};
-    DaliWebRequest req;
+    union {
+      DaliWebRequest    req;  // HEAD
+      DaliWebWsReceiver ws;   // LOCKED
+    };
+#ifdef USE_DALI_SHELL_ENCRYPTION
+    DaliShellLock lock;       // LOCKED, once the browser's hello is answered
+#endif
+    WebSlot() : req{} {}
   };
 
   // The accept/select loop. Runs on its own task, because a verb may block for
@@ -152,6 +176,7 @@ class DaliShellServer : public Component {
   void session_read();
   void session_input(const uint8_t *data, size_t len);
   void session_input_ws(uint8_t byte);
+  void session_line(const uint8_t *line, size_t len);
   void session_tick();
   void close_session();
   void end_session(SessionEnd why, DaliWebWsCloseCode code = DALI_WEB_WS_CLOSE_NORMAL,
@@ -174,11 +199,28 @@ class DaliShellServer : public Component {
   void web_accept();
   void web_slot_read(WebSlot &slot);
   void web_answer(WebSlot &slot, size_t leftover);
+  void web_refuse_busy(WebSlot &slot, const char *peer);
+#ifdef USE_DALI_SHELL_ENCRYPTION
+  void web_lock_read(WebSlot &slot, const uint8_t *data, size_t len);
+  bool web_lock_message(WebSlot &slot);
+  void web_lock_refuse(WebSlot &slot, DaliWebWsCloseCode code, const char *reason);
+#endif
   void web_linger(WebSlot &slot);
   void web_linger_fd(int fd);
   void web_close_slot(WebSlot &slot);
   void web_expire_slots(uint32_t now);
   bool web_slots_busy() const;
+  // Whether a session needs the key. Asked instead of whether ciphers are
+  // ready, so that a session that has lost them stops rather than carrying on
+  // in the clear.
+  bool web_locked() const
+  {
+#ifdef USE_DALI_SHELL_ENCRYPTION
+    return web_key_ != nullptr;
+#else
+    return false;
+#endif
+  }
 
   // ── Session bindings handed to dali_shell_attach() ──────────────────────
   static void write_cb(void *ctx, const char *text);
@@ -234,8 +276,9 @@ class DaliShellServer : public Component {
   // another task is deferred by the shell and pumped from session_tick().
   // A text frame header for up to 65,535 bytes is 4 bytes.
   static constexpr size_t WS_HEAD_ROOM = 4;
+  // A locked session seals the buffer in place, which adds a tag at its end.
   static constexpr size_t OUT_BUF_SIZE = 512;
-  uint8_t out_frame_[WS_HEAD_ROOM + OUT_BUF_SIZE];
+  uint8_t out_frame_[WS_HEAD_ROOM + OUT_BUF_SIZE + DALI_WEB_LOCK_TAG_LEN];
   size_t  out_len_{0};
   // The last byte written ended a line, so a pumped trace line cannot split
   // one. Kept across flushes: a partial line may already have been sent.
@@ -253,6 +296,11 @@ class DaliShellServer : public Component {
   const uint8_t *web_page_{nullptr};
   uint32_t       web_page_len_{0};
   WebSlot        web_slots_[WEB_SLOTS];
+#ifdef USE_DALI_SHELL_ENCRYPTION
+  const uint8_t *web_key_{nullptr};
+  // The session's ciphers, taken from the slot the browser was let in through.
+  DaliShellLock  session_lock_;
+#endif
 };
 
 }  // namespace dali

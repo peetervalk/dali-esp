@@ -1200,6 +1200,119 @@ static void test_ws_rx_refuses_binary(void)
     assert_ws_fails(bytes, len, DALI_WEB_WS_FAIL_BINARY, DALI_WEB_WS_CLOSE_UNSUPPORTED);
 }
 
+/* A locked session: the same receiver with the two data opcodes changed over. */
+static void assert_locked_ws_fails(const uint8_t *bytes, size_t len, DaliWebWsFailure failure,
+                                   DaliWebWsCloseCode code)
+{
+    DaliWebWsReceiver rx;
+    unsigned events = 0u;
+    dali_web_ws_receiver_init_locked(&rx);
+    TEST_ASSERT_EQUAL(DALI_WEB_WS_RX_FAIL, ws_feed(&rx, bytes, len, &events));
+    TEST_ASSERT_EQUAL(failure, rx.failure);
+    TEST_ASSERT_EQUAL(code, rx.close_code);
+    TEST_ASSERT_EQUAL(0u, rx.payload_len);
+}
+
+static void test_ws_rx_locked_takes_any_binary_payload(void)
+{
+    /* Sealed bytes are arbitrary, so none of them is held to being a line. */
+    char sealed[DALI_WEB_WS_PAYLOAD_MAX];
+    for (size_t i = 0u; i < sizeof(sealed); i++) {
+        sealed[i] = (char)(uint8_t)(i * 2u + 5u);
+    }
+    uint8_t bytes[2u * (6u + DALI_WEB_WS_PAYLOAD_MAX)];
+    size_t len = client_frame(0x82u, sealed, DALI_WEB_LOCK_HELLO_LEN, k_mask, bytes);
+
+    DaliWebWsReceiver rx;
+    unsigned events = 0u;
+    dali_web_ws_receiver_init_locked(&rx);
+    TEST_ASSERT_EQUAL(DALI_WEB_WS_RX_BINARY, ws_feed(&rx, bytes, len, &events));
+    TEST_ASSERT_EQUAL(1u, events);
+    TEST_ASSERT_EQUAL(DALI_WEB_LOCK_HELLO_LEN, rx.payload_len);
+    TEST_ASSERT_EQUAL_MEMORY(sealed, rx.payload, DALI_WEB_LOCK_HELLO_LEN);
+
+    /* It stays locked for the next frame, up to the longest one. */
+    len = client_frame(0x82u, sealed, sizeof(sealed), k_mask, bytes);
+    TEST_ASSERT_EQUAL(DALI_WEB_WS_RX_BINARY, ws_feed(&rx, bytes, len, &events));
+    TEST_ASSERT_EQUAL(1u, events);
+    TEST_ASSERT_EQUAL(sizeof(sealed), rx.payload_len);
+    TEST_ASSERT_EQUAL_MEMORY(sealed, rx.payload, sizeof(sealed));
+}
+
+static void test_ws_rx_locked_fits_the_longest_line(void)
+{
+    /* 79 characters, the most the page sends, and the tag sealing adds. */
+    TEST_ASSERT_TRUE(79u + DALI_WEB_LOCK_TAG_LEN <= DALI_WEB_WS_PAYLOAD_MAX);
+}
+
+/* The one that matters: a line in the clear never reaches a locked session. */
+static void test_ws_rx_locked_refuses_text(void)
+{
+    uint8_t bytes[32];
+    size_t len = client_frame(0x81u, "scan", 4u, k_mask, bytes);
+    assert_locked_ws_fails(bytes, len, DALI_WEB_WS_FAIL_TEXT, DALI_WEB_WS_CLOSE_UNSUPPORTED);
+    /* On the first byte, before any of the line has arrived. */
+    assert_locked_ws_fails(bytes, 1u, DALI_WEB_WS_FAIL_TEXT, DALI_WEB_WS_CLOSE_UNSUPPORTED);
+}
+
+static void test_ws_rx_locked_keeps_every_other_rule(void)
+{
+    uint8_t bytes[32];
+    size_t len = client_frame(0x02u, "abcd", 4u, k_mask, bytes);
+    assert_locked_ws_fails(bytes, len, DALI_WEB_WS_FAIL_FRAGMENTED, DALI_WEB_WS_CLOSE_TOO_BIG);
+    len = client_frame(0x80u, "abcd", 4u, k_mask, bytes);
+    assert_locked_ws_fails(bytes, len, DALI_WEB_WS_FAIL_CONTINUATION, DALI_WEB_WS_CLOSE_PROTOCOL);
+    len = client_frame(0xC2u, "abcd", 4u, k_mask, bytes);
+    assert_locked_ws_fails(bytes, len, DALI_WEB_WS_FAIL_RESERVED_BITS, DALI_WEB_WS_CLOSE_PROTOCOL);
+    static const uint8_t unmasked[] = { 0x82u, 0x01u, 0x00u };
+    assert_locked_ws_fails(unmasked, sizeof(unmasked), DALI_WEB_WS_FAIL_UNMASKED,
+                           DALI_WEB_WS_CLOSE_PROTOCOL);
+    static const uint8_t extended[] = { 0x82u, 0xFEu, 0x00u, 0x7Eu };
+    assert_locked_ws_fails(extended, sizeof(extended), DALI_WEB_WS_FAIL_TOO_LONG,
+                           DALI_WEB_WS_CLOSE_TOO_BIG);
+
+    /* Control frames are in the clear on both. */
+    DaliWebWsReceiver rx;
+    dali_web_ws_receiver_init_locked(&rx);
+    len = client_frame(0x89u, "hi", 2u, k_mask, bytes);
+    TEST_ASSERT_EQUAL(DALI_WEB_WS_RX_PING, ws_feed(&rx, bytes, len, NULL));
+    len = client_frame(0x88u, "\x03\xE8", 2u, k_mask, bytes);
+    TEST_ASSERT_EQUAL(DALI_WEB_WS_RX_CLOSE, ws_feed(&rx, bytes, len, NULL));
+    TEST_ASSERT_EQUAL(1000u, rx.close_code);
+
+    dali_web_ws_receiver_init_locked(NULL);
+}
+
+/* A plain init after a locked one unlocks: slots and sessions are reused. */
+static void test_ws_rx_init_clears_locked(void)
+{
+    uint8_t bytes[32];
+    DaliWebWsReceiver rx;
+    dali_web_ws_receiver_init_locked(&rx);
+    dali_web_ws_receiver_init(&rx);
+    size_t len = client_frame(0x81u, "scan", 4u, k_mask, bytes);
+    TEST_ASSERT_EQUAL(DALI_WEB_WS_RX_TEXT, ws_feed(&rx, bytes, len, NULL));
+}
+
+/* What a decrypted message must pass before it is fed to the shell. */
+static void test_is_line(void)
+{
+    TEST_ASSERT_TRUE(dali_web_is_line((const uint8_t *)"level a3 128", 12u));
+    TEST_ASSERT_TRUE(dali_web_is_line((const uint8_t *)" ~", 2u));
+    TEST_ASSERT_TRUE(dali_web_is_line((const uint8_t *)"", 0u));
+    TEST_ASSERT_TRUE(dali_web_is_line(NULL, 0u));
+    TEST_ASSERT_FALSE(dali_web_is_line(NULL, 1u));
+
+    /* Every byte value, last in an otherwise good line. */
+    for (unsigned c = 0u; c <= 0xFFu; c++) {
+        uint8_t line[3] = { 'o', 'n', (uint8_t)c };
+        TEST_ASSERT_EQUAL_MESSAGE(c >= 0x20u && c <= 0x7Eu,
+                                  dali_web_is_line(line, sizeof(line)), "byte value");
+    }
+    TEST_ASSERT_FALSE(dali_web_is_line((const uint8_t *)"scan\nreset", 10u));
+    TEST_ASSERT_FALSE(dali_web_is_line((const uint8_t *)"\rscan", 5u));
+}
+
 /* RSV1 is what permessage-deflate sets; nothing was agreed, so it is refused. */
 static void test_ws_rx_refuses_reserved_bits(void)
 {
@@ -1517,6 +1630,12 @@ int main(void)
     RUN_TEST(test_ws_rx_refuses_unmasked_frames);
     RUN_TEST(test_ws_rx_refuses_fragments);
     RUN_TEST(test_ws_rx_refuses_binary);
+    RUN_TEST(test_ws_rx_locked_takes_any_binary_payload);
+    RUN_TEST(test_ws_rx_locked_fits_the_longest_line);
+    RUN_TEST(test_ws_rx_locked_refuses_text);
+    RUN_TEST(test_ws_rx_locked_keeps_every_other_rule);
+    RUN_TEST(test_ws_rx_init_clears_locked);
+    RUN_TEST(test_is_line);
     RUN_TEST(test_ws_rx_refuses_reserved_bits);
     RUN_TEST(test_ws_rx_refuses_reserved_opcodes);
     RUN_TEST(test_ws_rx_refuses_extended_lengths);

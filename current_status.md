@@ -442,9 +442,12 @@ Protocol and state correctness come before broad new device support.
   | Unanswered connections cannot hold the task | Up to two web connections wait in slots, read without blocking. A request head must arrive within 10 s. A third connection evicts the oldest |
   | An answered connection closes cleanly | After the answer, the device shuts its side and reads until the browser closes, up to 2 s, so the close does not reset what was sent |
   | Low heap refuses | Below 16 kB of free internal 8-bit heap, the page and the upgrade get a 503 |
+  | A key locks it | `shell: encryption: key:` closes the TCP port, and every session is then `Noise_NNpsk0_25519_ChaChaPoly_SHA256` inside the WebSocket, over noise-c. An upgraded connection waits in its slot, for at most 10 s, until the browser has proved the key, so one that cannot does not hold the session. A wrong key is closed with 4001. Text frames are refused with 1003, and a decrypted message must still be one line. `dali_shell_lock.cpp` is the device's end and `web/lock.js` the page's |
+  | The page keeps the key | For the tab, or for the browser when **Remember** is ticked. **Lock** forgets it and disconnects |
+  | A busy shell is asked again | The page retries for about 3 s before it says the shell is in use, because a reload can overtake the close of the page it replaced |
   | Same policy, same timeouts | `allow_commissioning`, `idle_timeout`, the 10 s send timeout and keepalive all apply as on TCP. Idle timeout closes with 1001 |
-  | Sockets are counted | The web listener and the two slots add three lwIP sockets |
-  | `export config` prints it | The `web:` sub-block, with `allowed_hosts` |
+  | Sockets are counted | The web listener and the two slots add three lwIP sockets. A locked shell has no TCP listener, one fewer |
+  | `export config` prints it | The `web:` sub-block, with `allowed_hosts`. `encryption:` as a `!secret` reference, never the key |
 
 ### ESPHome integration
 
@@ -641,9 +644,14 @@ Facts about the code as it stands. Each has its fix, decision or measurement in
   connection is noticed at the verb's next write. A WebSocket close frame is
   not read until the verb ends, so a browser that closes a tab politely and
   waits leaves the verb running. *A browser GUI for the shell*, *Transport*.
-- **Plain HTTP with no authentication.** Anyone who can reach the port on the
-  LAN can use the shell, as with the TCP port and OTA. An HTTPS dashboard
-  cannot embed the page.
+- **Plain HTTP, and no authentication without a key.** Without
+  `shell: encryption:`, anyone who can reach the port on the LAN can use the
+  shell, as with the TCP port and OTA. With it, the session is encrypted and
+  needs the key, but the page still arrives over plain HTTP: someone able to
+  alter traffic can alter the page and take the key typed into it. An HTTPS
+  dashboard cannot embed the page either way.
+- **`tools/dali-shell` cannot reach a locked shell.** It has no encryption, and
+  the port it uses is closed. *The web interface as the main configuration*.
 - **IPv4 only.** The listener is `AF_INET`.
 
 **Tools**
@@ -697,6 +705,7 @@ a device runs, ask Home Assistant or the device.
 |---|---|---|
 | `dali-starter.yaml` | `ref:` the current tag | Starter and commissioning firmware: the config to flash first on a new bus |
 | `dali_test.yaml` | `type: local` | CI coverage config. A fictitious layout, never flashed, and the widest configuration this repository compiles against its own tree |
+| `dali_test_locked.yaml` | `type: local` | CI coverage config for a shell with a key, which cannot also have the `port:` that `dali_test.yaml` covers |
 
 `dali_test.yaml` is `type: local` with `path: esphome/components`, so a
 configuration and the component it configures always agree within a commit.

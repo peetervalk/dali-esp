@@ -824,6 +824,32 @@ void dali_web_ws_receiver_init(DaliWebWsReceiver *rx)
     }
 }
 
+void dali_web_ws_receiver_init_locked(DaliWebWsReceiver *rx)
+{
+    dali_web_ws_receiver_init(rx);
+    if (rx != NULL) {
+        rx->rx.locked = true;
+    }
+}
+
+static bool ws_is_line_byte(uint8_t c)
+{
+    return c >= 0x20u && c <= 0x7Eu;
+}
+
+bool dali_web_is_line(const uint8_t *data, size_t len)
+{
+    if (data == NULL) {
+        return len == 0u;
+    }
+    for (size_t i = 0u; i < len; i++) {
+        if (!ws_is_line_byte(data[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static DaliWebWsRxEvent ws_fail(DaliWebWsReceiver *rx, DaliWebWsFailure failure,
                                 DaliWebWsCloseCode code)
 {
@@ -845,6 +871,8 @@ static DaliWebWsRxEvent ws_complete(DaliWebWsReceiver *rx)
     switch (rx->rx.opcode) {
     case DALI_WEB_WS_OP_TEXT:
         return DALI_WEB_WS_RX_TEXT;
+    case DALI_WEB_WS_OP_BINARY:
+        return DALI_WEB_WS_RX_BINARY;
     case DALI_WEB_WS_OP_PING:
         return DALI_WEB_WS_RX_PING;
     case DALI_WEB_WS_OP_PONG:
@@ -883,13 +911,20 @@ DaliWebWsRxEvent dali_web_ws_receive(DaliWebWsReceiver *rx, uint8_t byte)
              * a continuation to continue. */
             return ws_fail(rx, DALI_WEB_WS_FAIL_CONTINUATION, DALI_WEB_WS_CLOSE_PROTOCOL);
         case DALI_WEB_WS_OP_TEXT:
+        case DALI_WEB_WS_OP_BINARY:
+            /* One of the two carries the session, by whether it is locked.
+             * Refused on the opcode, so that no byte of a line sent in the
+             * clear to a locked session is ever looked at. */
+            if ((opcode == DALI_WEB_WS_OP_BINARY) != rx->rx.locked) {
+                return ws_fail(rx, rx->rx.locked ? DALI_WEB_WS_FAIL_TEXT
+                                                 : DALI_WEB_WS_FAIL_BINARY,
+                               DALI_WEB_WS_CLOSE_UNSUPPORTED);
+            }
             /* A browser fragments only a message far longer than any line. */
             if (!fin) {
                 return ws_fail(rx, DALI_WEB_WS_FAIL_FRAGMENTED, DALI_WEB_WS_CLOSE_TOO_BIG);
             }
             break;
-        case DALI_WEB_WS_OP_BINARY:
-            return ws_fail(rx, DALI_WEB_WS_FAIL_BINARY, DALI_WEB_WS_CLOSE_UNSUPPORTED);
         case DALI_WEB_WS_OP_CLOSE:
         case DALI_WEB_WS_OP_PING:
         case DALI_WEB_WS_OP_PONG:
@@ -937,7 +972,7 @@ DaliWebWsRxEvent dali_web_ws_receive(DaliWebWsReceiver *rx, uint8_t byte)
 
     case WS_PHASE_PAYLOAD: {
         uint8_t c = (uint8_t)(byte ^ rx->rx.mask[rx->rx.pos & 3u]);
-        if (rx->rx.opcode == DALI_WEB_WS_OP_TEXT && (c < 0x20u || c > 0x7Eu)) {
+        if (rx->rx.opcode == DALI_WEB_WS_OP_TEXT && !ws_is_line_byte(c)) {
             return ws_fail(rx, DALI_WEB_WS_FAIL_NOT_A_LINE, DALI_WEB_WS_CLOSE_INVALID_DATA);
         }
         rx->payload[rx->rx.pos++] = c;

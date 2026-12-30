@@ -16,7 +16,7 @@ from what the firmware accepts; this file can.
 | Surface | Reached by | Verb set |
 |---|---|---|
 | Diagnostic shell | `tools/dali-shell`, or `nc <host> 2323`, with a `shell:` block in the YAML | Full |
-| Diagnostic shell in a browser | `http://<host>.local:8080/`, with a `web:` block under `shell:` | Full — the same session as the line above, one at a time between the two |
+| Diagnostic shell in a browser | `http://<host>.local:8080/`, with a `web:` block under `shell:` | Full — the same session as the line above, one at a time between the two. With `encryption:` under `shell:`, the only one of the two: the page asks for the key, and the TCP port is not opened |
 | Serial CLI | UART0 on a native ESP-IDF build | Full — same code as the shell |
 | Command console | ESPHome `text:` entity, usually "DALI Command" | Subset |
 
@@ -1198,7 +1198,10 @@ connection that opens with an HTTP request is closed before any of its lines
 runs, so a web page cannot reach the shell's TCP port through a browser. The
 `web:` page takes the same policy. It reaches the shell only from the device's
 own page: its WebSocket is refused unless `Host` names the device and `Origin`
-is that same page. See `commissioning_readme.md` for the workflow.
+is that same page. With `encryption: key:` under `shell:`, the page's session is
+encrypted and needs the key, and there is no TCP port; `allow_commissioning`
+still decides what such a session may do. See `commissioning_readme.md` for the
+workflow.
 
 A long verb prints as it goes and holds the bus for as long as it runs.
 Cancellation or a TCP disconnect is noticed between ordinary bus steps. A client
