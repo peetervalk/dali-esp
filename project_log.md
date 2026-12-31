@@ -36,6 +36,35 @@ supersedes.
 
 # Verification history
 
+### Verified on 2026-12-31 on 1k (receiving while the flash is written; `diag2-1k` at `39060de`)
+
+`c1042fe` with the counters and switches of `diag2-1k`, on ESPHome 2026.12.3. One
+`discover` each, with 1 kB written four times a second:
+
+| | 16 lamps with types | Malformed frames | Answers lost | Dropped as echo | Garbled | Question sent out of shape |
+|---|---|---:|---:|---:|---:|---:|
+| `c1042fe` | yes | 0 | 4 of 843 | 0 | 0 | 4 |
+| `c1042fe` | yes | 0 | 2 of 838 | 0 | 0 | 2 |
+| `c1042fe` | yes | 0 | 6 of 841 | 0 | 0 | 6 |
+| Both fixes off | 15, one without its type | 6 | 27 of 805 | 18 | 2 | 7 |
+
+- **Receiving lost nothing.** Interrupts still ran up to 248 us late, and up to 253
+  edges a walk came before the DALI task had taken over.
+- **Sending did.** Each of the twelve lost answers followed a frame with a half-bit 78 us
+  or more off. In one it was the ENABLE DEVICE TYPE before the query, which nothing
+  repeats.
+- **A coupler during the writes,** with no walk: three dims of 26, 10 and 6 steps, 200.0
+  to 202.1 ms apart, and eight other commands. All 50 were decoded, and the edges of the
+  decoded frames and our own add up to the 2,444 the interrupt saw. 101 edges came
+  inside a write. No interrupt ran more than 93 us late there, so these presses did not
+  meet the lateness the walks did. Home Assistant followed the light on and off.
+- **The same without the writes:** 44 steps up and 10 down, none missing. The writes were
+  meant to be on. `diag flash on` turns itself off at once when the millisecond count is
+  even; the walks above counted about 250 writes each.
+- **Builds** of `c1042fe`: `dali_test.yaml` on ESPHome 2026.9.0, with ESP-IDF 5.5.5, too.
+
+Not covered: 2k, and a write from the other core.
+
 ### Verified locally on 2026-12-31 (two causes of frames lost to a flash write)
 
 The echo window ends when the TX interrupt ends the frame, which `diag2-1k` had tried

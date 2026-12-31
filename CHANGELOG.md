@@ -128,9 +128,8 @@ Two things an upgrade can meet:
   - An ESP32-S2, C3 or C2 has no MCPWM and is as before.
   - What the device *sends* during a write can still go out misshapen, as in every
     version, and a lamp may then ignore it.
-  - **Hardware-verified** on 1k for ordinary traffic: ten `discover` walks with
-    nothing malformed. The time of an edge is **host-tested**, and **unverified** on a
-    bus.
+  - **Hardware-verified** on 1k, with a write four times a second: three `discover`
+    walks with nothing malformed, and 50 of 50 commands from a coupler.
 - **A `gpio` binary sensor could stay dead beside the DALI component.** The
   component installed the interrupt service all pins share, and ESPHome refuses one
   that is already there. On a chip with MCPWM it no longer does. **Unverified:** the

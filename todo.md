@@ -258,24 +258,6 @@ Run steps 3 and 4 again after rebuilding `web/noble.min.js`.
    repeatedly, it is the vector *Host vectors for the unasserted shell
    outputs* wants.
 
-### Receiving while the flash is written
-
-A flash write no longer drops a reply as our own echo: seen on 1k with `diag2-1k`. An
-edge now gets the time the capture unit latched, so an interrupt that runs late should
-not garble a frame; that is host-tested only. See `project_log.md`, 2026-12-31.
-
-`diag2-1k` has the switches and the counters. On the shell, with nothing else going on:
-
-1. `diag reset`, `diag flash on`, `discover`, `diag flash off`, `stats`, `diag show`,
-   `diag lost`. The writes stop by themselves after ten minutes.
-2. **Expected:** `Malformed frames` and `RX glitch drop` stay at 0, and `diag lost` has
-   no frame with `bad`. `rx late` in a write still shows interrupts more than 104 us
-   late, or the test proved nothing.
-3. A question can still go without an answer, but only where `dev` is 70 or more: that
-   frame was sent out of shape. See *Sending while the flash is written*.
-4. Hold a coupler to dim for 10 s while the writes run. **Expected:** the log has a step
-   every 0.2 s with no gap.
-
 ### The GPIO ISR-service conflict
 
 On a chip with MCPWM, such as the ESP32, the DALI component no longer installs the
@@ -1058,14 +1040,19 @@ bracket.
 `dali_phy_tx_isr()` sets the pin every half-bit from a timer interrupt. When a flash
 operation ends, interrupts can be held off for a quarter of a millisecond, and the
 half-bit in progress lasts that much longer. On 1k, with a write four times a second,
-about 40 of 1,400 frames had a half-bit more than 104 us off, which is 25%. A lamp
-mostly ignored them, and one gave a wrong answer once.
+7 to 40 of the 1,300 to 1,400 frames in a `discover` had a half-bit more than 104 us off,
+which is 25%. A lamp mostly ignored them, and one gave a wrong answer once.
 
 - **A query is asked again. A command is not:** a light then does not do what Home
   Assistant shows.
 - **It is rare in use.** ESPHome writes at most once a minute, and only what changed.
-  About one test write in seven spoiled a frame, on a bus kept busy by a `discover`.
+  One test write in 7 to 35 spoiled a frame, on a bus kept busy by a `discover`.
 - **Older than the capture interrupt.** Every version sends this way.
+- **To measure it,** `diag2-1k` has the counters: `diag reset`, `diag flash on`,
+  `discover`, `diag flash off`, `diag show`, `diag lost`. `tx uneven in write` counts the
+  half-bits, and a frame with `dev` 70 or more is one a lamp may ignore. The writes stop
+  by themselves after ten minutes, and half the time at once: repeat `diag flash on`
+  until `diag show` counts some.
 
 **Fix:** hand the whole frame to the RMT peripheral, which every variant but the C2 and
 C61 has. Its memory holds at least 48 pairs of half-bits and the longest frame needs 27,
