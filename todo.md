@@ -1002,26 +1002,25 @@ MCPWM capture, went in as `9d1c241` and came out again: on 1k it lost replies th
 the GPIO interrupt hears every time. See `project_log.md`, 2026-12-31, and Part 3,
 *RX capture off the shared GPIO ISR service*.
 
-1. **Find out why it loses them,** on 1k with the branch `diag-1k`. That is
-   `9d1c241` with counters for each captured edge, against the pin and against how
-   late the interrupt ran. `diag capture`, `diag pin` and `diag gpio` in the shell
-   change where edges come from, so one flash compares all three.
-2. **A new attempt goes to a branch, not to `dev`.** It comes back only after three
-   `discover` walks on 1k that list 16 lamps with their types and no note, with
-   `Malformed frames`, `RX ignored` and `undecodable` at 0, as the GPIO interrupt
-   does.
+1. **The reason is found:** the capture unit gives a wrong direction for about 1.7% of
+   edges. Reading the pin in the same callback, as the GPIO interrupt does, gave six
+   perfect walks out of six on 1k.
+2. **Bring it back with the pin read,** on a branch first. Then the flash-write test it
+   never had, and a day on 1k, before `dev`.
 
 ### P0 — 1k panicked in `close()` after a page load
 
-Once, on `9d1c241`. A connection's memory was freed twice, or its heap header was
-overwritten; `project_log.md`, 2026-12-31, has the trace and what QEMU ruled out. The
-cause is not known, and only the build ties it to the receive path. 40 page loads on
-the build before it did not panic.
+The web shell half-closes, reads the peer's end, and closes. When the peer had closed
+first, and its last ACK lands between the read and the close, lwIP frees the
+connection without telling the socket, and the close frees it again. Any build with
+`web:` can do it. `project_log.md`, 2026-12-31, has it step by step.
 
-- **On `diag-1k`,** the same loads. It looks at a block before freeing it, and when
-  the block is already free it keeps who freed it first and carries on. `stats` prints
-  that as `Heap diag`.
-- **None there either** leaves it open. Watch `Reset reason` on both nodes.
+- **Fix:** in `web_linger()`, look at the connection after `shutdown(SHUT_WR)`. In
+  `CLOSE_WAIT` or `LAST_ACK` the peer has nothing more to send, so close at once and do
+  not read. In any other state linger as now. The state is lwIP's own, so this needs a
+  small C file beside the component.
+- **Test:** in QEMU with packets held back 1 to 3 ms, 404 requests whose client closes
+  first. 2 bad frees in 60 without the fix. Then on 1k, 3 in 20 without it.
 
 ### P2 — The web shell can hold a socket lwIP has already freed
 
@@ -1044,8 +1043,12 @@ source off until it ends. On 2k on 2026-11-12:
 - 150 queries back to back delayed two Steinel events by 0.82 s and 0.17 s.
 - Spaced 200 ms apart, the events kept their 3 s marks.
 
-A walk is quiesced anyway. The integration's bursts are short. Whether a long
-burst should leave a gap is part of the priority reading below.
+**A walk shuts wall switches out.** `quiescent on` stops DALI-2 devices, but 1k's
+couplers have no address and do not hear it. On 2026-12-31 a coupler held at dim-up
+through a `discover` moved its lamps only after a long while. A walk of 16 lamps keeps
+the bus for most of 49 s. The integration's own bursts are short. **Fix to weigh
+first:** a pause long enough for any priority, about 20 ms, before each query of a
+walk. For 1k's 16 lamps that is a few seconds more.
 
 Still missing:
 

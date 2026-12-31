@@ -36,6 +36,80 @@ supersedes.
 
 # Verification history
 
+### Observed 2026-12-31 on 1k (`diag-1k` at `018d853`: why the socket is not told)
+
+This settles what the entry below left open. 20 requests whose client closed its side
+before the answer gave 3 bad frees. The first of them, step by step:
+
+| ms | Task | Step |
+|---:|---|---|
+| 102,835.99 | `dali_shell` | `shutdown(SHUT_WR)`, from `web_linger()`. The peer had closed already, so the connection goes from `CLOSE_WAIT` to `LAST_ACK` |
+| 102,836.58 | `dali_shell` | `recv()` finds the end of the data. lwIP's `netconn` layer then shuts the receiving side by itself, which sets `TF_RXCLOSED` |
+| 102,837 | `tcpip` | The peer's last ACK. `tcp_input_delayed_close()` takes `TF_RXCLOSED` for a socket that is gone, so it frees the connection and does not call `errf`, which was still set |
+| 102,838.19 | `dali_shell` | `close()`, on the pointer the socket still holds. The second free |
+
+- **The window is from `recv()` to `close()`,** 1.6 ms here, and an ACK has to land in
+  it. In the request just before, `close()` came 0.23 ms after `recv()`, ahead of the
+  ACK, and all was well.
+- **Only `LAST_ACK` has it.** In `FIN_WAIT_1`, `FIN_WAIT_2` and `CLOSING`,
+  `lwip_netconn_do_close_internal()` lets go of the connection when the receiving side
+  shuts. It leaves `LAST_ACK` out. The same code is in ESP-IDF 5.5.5 and 6.1.1.
+- **It reproduces in QEMU** once packets are held back 1 to 3 ms: 2 bad frees in 60 such
+  requests, none in 60 plain page loads. The 15 to 105 ms tried before missed the
+  window.
+- **Caught at the close, it costs 1k nothing.** After three it still took connections,
+  and a `discover` listed all 16 lamps with nothing malformed. That is seven walks out
+  of seven with the level read from the pin.
+
+### Observed 2026-12-31 on 1k (`diag-1k` at `61f557e`: why replies were lost, and the panic caught)
+
+`9d1c241` with counters, on ESPHome 2026.12.3, driven from a PC over the locked web
+shell. The operator pressed a coupler for the last part.
+
+**The capture unit reports a wrong direction for some edges.** Over one `discover`,
+outside our own frames:
+
+| Level taken from | Edges | Direction wrong | Lamps | Malformed | Undecodable |
+|---|---:|---:|---|---:|---:|
+| The captured direction, as `9d1c241` | 9,218 | 162 | 13, five without a type | 248 | 120 |
+| The pin, read in the same interrupt | 13,390 | 219 | 16 | 0 | 0 |
+
+- **No edge is lost.** The pin alternated at every interrupt, `same_pin` 0. Each wrong
+  direction makes two edges look like repeats, and the decoder drops them.
+- **It is not chatter and not lateness.** No two edges came within 150 us, and the
+  latest interrupt ran under 0.2 ms late. Why the direction is wrong is not known.
+- **With the pin read, six walks out of six** listed all 16 with nothing malformed.
+- **This supersedes *Our own frames chatter* in the entry below.** Our own frames show
+  no close edges either. `Queue admitted` is not a count of frames, so edges per
+  admitted entry said nothing.
+
+**The panic, caught as it happened.** 55 s of connections that ended badly gave one bad
+free. The block was a TCP connection of 168 B:
+
+- allocated at 427,484 ms by `tcp_alloc`, for an incoming connection;
+- freed at 427,572 ms by lwIP's own task, in `tcp_input_delayed_close`, which is the
+  peer's last ACK arriving;
+- freed again at 427,573 ms by `dali_shell`, in `close()`, with the same trace as the
+  panic of that morning.
+
+lwIP is to tell the socket when it does the first. Why this one was not told is open.
+
+- **What sets it off:** a client that asks and closes its own side before the answer.
+  3 bad frees in 12 of those, none in 12 each of six other kinds. 23 plain page loads
+  gave none.
+- **QEMU does not show it,** with the same requests, both cores in parallel and packets
+  held back 15 to 105 ms.
+- **The receive path has no part in the trace.** The panic can happen on any build with
+  the web shell.
+- After four bad frees 1k took no new TCP connection. That was this build's doing: it
+  left out the free after lwIP had counted the connection out.
+
+**A coupler pressed during a walk waits.** The operator held dim-up through a
+`discover`: the bus was visibly busy, and the lamps followed only after a long while.
+14 of its commands got through in the first walk, `TX deferred (RX)` rose by 61, and
+both walks listed 16 lamps with nothing malformed. Home Assistant showed no change of
+the light, which read off at the start of the second walk.
+
 ### Verified on 2026-12-31 on 1k (back on the GPIO interrupt)
 
 By the operator's account `ref: 73b06e8`, cleaned and rebuilt on ESPHome 2026.12.3, the
