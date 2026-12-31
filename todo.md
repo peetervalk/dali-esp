@@ -147,6 +147,18 @@ the same tab, and within a few seconds connect with `tools/dali-shell`.
 closed when the page was left. Close that client and press Back: the page is
 `ready` again. Try a phone too: its browser keeps pages the same way.
 
+### A browser that closes first
+
+A client that asks and closes its side before the answer made 1k free the connection
+twice, 3 times in 20 on `diag-1k`. Such a close is now cut short. Reproduced and fixed
+in QEMU; see `project_log.md`, 2026-12-31.
+
+1. Send 100 requests for a path the page does not have, each closing its side as soon
+   as it has asked. **Expected:** 100 answers of 404, and no restart.
+2. Load and reload the page, log in, and close the tab with a session open.
+   **Expected:** the shell is free again at once, and a wrong key still says `The
+   device refused that key.`
+
 ### Couplers followed, and only what moved read back
 
 A coupler's on, dim and off to one group reach Home Assistant with no rule, and
@@ -1007,20 +1019,6 @@ the GPIO interrupt hears every time. See `project_log.md`, 2026-12-31, and Part 
    perfect walks out of six on 1k.
 2. **Bring it back with the pin read,** on a branch first. Then the flash-write test it
    never had, and a day on 1k, before `dev`.
-
-### P0 — 1k panicked in `close()` after a page load
-
-The web shell half-closes, reads the peer's end, and closes. When the peer had closed
-first, and its last ACK lands between the read and the close, lwIP frees the
-connection without telling the socket, and the close frees it again. Any build with
-`web:` can do it. `project_log.md`, 2026-12-31, has it step by step.
-
-- **Fix:** in `web_linger()`, look at the connection after `shutdown(SHUT_WR)`. In
-  `CLOSE_WAIT` or `LAST_ACK` the peer has nothing more to send, so close at once and do
-  not read. In any other state linger as now. The state is lwIP's own, so this needs a
-  small C file beside the component.
-- **Test:** in QEMU with packets held back 1 to 3 ms, 404 requests whose client closes
-  first. 2 bad frees in 60 without the fix. Then on 1k, 3 in 20 without it.
 
 ### P2 — The web shell can hold a socket lwIP has already freed
 

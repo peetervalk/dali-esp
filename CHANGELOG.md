@@ -107,6 +107,12 @@ Two things an upgrade can meet:
 
 ### Fixed
 
+- **The node could restart when a browser closed the shell's page or session.** The
+  shell closed the connection a moment after the browser had; when the browser's last
+  packet arrived in between, the connection was freed twice and the heap stopped the
+  node. Seen once on 1k, after a page load. Every version with `web:` can do it.
+  **Verified** in QEMU, where the fault was reproduced: 31 of 400 such closes before,
+  none after. **Unverified** on a device.
 - **`export config` wrote `action: off` without quotes,** which YAML reads as a
   boolean and the schema refuses. An export holding a rule with that action did
   not validate. **Verified** by validating an export from QEMU.

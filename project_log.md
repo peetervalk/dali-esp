@@ -36,6 +36,20 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-31 (a connection its peer closed first, on top of `e776c40`)
+
+`web_linger()` now asks lwIP for the state after `shutdown(SHUT_WR)`, and closes at
+once in `CLOSE_WAIT` and `LAST_ACK`. In QEMU (Espressif 9.2.2, 20260417), on emulated
+Ethernet with packets held back 1 to 3 ms, both cores in parallel, ESPHome 2026.12.3,
+the diagnostics of `diag-1k` built in:
+
+| | Requests whose client closes at once | Bad frees |
+|---|---:|---:|
+| Before | 400 | 31 |
+| After | 400, then 60 that wait 0.3 s | 0 |
+
+60 plain page loads gave none. Not covered: a device, Wi-Fi.
+
 ### Observed 2026-12-31 on 1k (`diag-1k` at `018d853`: why the socket is not told)
 
 This settles what the entry below left open. 20 requests whose client closed its side

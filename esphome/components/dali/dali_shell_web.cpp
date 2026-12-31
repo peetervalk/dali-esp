@@ -18,6 +18,7 @@
  * -- holds a slot until its deadline and never holds the task.
  */
 
+#include "dali_shell_socket.h"
 #include "dali_shell_tcp.h"
 
 #include "esphome/core/hal.h"
@@ -444,6 +445,12 @@ void DaliShellServer::web_linger(WebSlot &slot)
         return;
     }
     ::shutdown(slot.fd, SHUT_WR);
+    if (!dali_shell_socket_peer_open(slot.fd)) {
+        /* Nothing more can come, so there is nothing to wait for. Nor may it be
+         * read again: see dali_shell_socket.h. */
+        web_close_slot(slot);
+        return;
+    }
 #ifdef USE_DALI_SHELL_ENCRYPTION
     slot.lock.clear();
 #endif
