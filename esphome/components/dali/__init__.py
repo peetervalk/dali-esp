@@ -655,9 +655,11 @@ CONFIG_SCHEMA = cv.All(
 async def to_code(config):
     _copy_protocol_stack()
 
-    # dali_phy.c.inc drives the bus timing from a gptimer. ESPHome leaves out the
-    # IDF drivers nothing asks for.
+    # dali_phy.c.inc drives the bus timing from a gptimer, and takes RX edges
+    # from an MCPWM capture channel on a chip that has one. ESPHome leaves out
+    # the IDF drivers nothing asks for.
     include_builtin_idf_component("esp_driver_gptimer")
+    include_builtin_idf_component("esp_driver_mcpwm")
 
     # The TX bit clock is a GPTIMER alarm every 104 us. An ISR that is not
     # cache-safe is masked whenever the flash cache is off, which ESPHome does
@@ -667,12 +669,14 @@ async def to_code(config):
     # in sdkconfig.defaults. The TX ISR calls gpio_set_level(), which has to be
     # in IRAM once the ISR can run with the cache off.
     #
-    # The RX edge interrupt stays on the shared GPIO ISR service, which ESPHome
-    # itself installs non-IRAM; making it IRAM-safe would require every handler
-    # on that service to be. An edge lost to a flash commit costs one reply,
-    # which the scheduler retries.
+    # The RX edge interrupt has the same need: a command from a wall switch that
+    # arrives during a commit is not sent again. The shared GPIO ISR service
+    # cannot give it, because ESPHome installs that non-IRAM and every handler
+    # on it would have to be IRAM-safe. The MCPWM capture interrupt is ours
+    # alone. A chip without MCPWM ignores the option and uses the GPIO service.
     add_idf_sdkconfig_option("CONFIG_GPTIMER_ISR_CACHE_SAFE", True)
     add_idf_sdkconfig_option("CONFIG_GPIO_CTRL_FUNC_IN_IRAM", True)
+    add_idf_sdkconfig_option("CONFIG_MCPWM_ISR_CACHE_SAFE", True)
 
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)

@@ -107,6 +107,20 @@ Two things an upgrade can meet:
 
 ### Fixed
 
+- **A frame that arrived while the flash was being written could be lost or
+  garbled.** ESPHome writes its flash whenever a light's state, the group map, a
+  backup, a rule or a light list is saved. A lost reply was asked for again; a wall
+  switch's command was not, and Home Assistant then showed the old state. The
+  receive interrupt is now an MCPWM capture channel's, which keeps running through
+  a write.
+  - The config dump says `Receives during flash writes: yes`.
+  - An ESP32-S2, C3 or C2 has no MCPWM and is as before.
+  - **Hardware-verified** on 1k for ordinary traffic: seven `discover` walks with
+    nothing malformed. **Unverified** during a flash write.
+- **A `gpio` binary sensor could stay dead beside the DALI component.** The
+  component installed the interrupt service all pins share, and ESPHome refuses one
+  that is already there. On a chip with MCPWM it no longer does. **Unverified:** the
+  fault was read from ESPHome's source, not seen.
 - **The node could restart when a browser closed the shell's page or session.** The
   shell closed the connection a moment after the browser had; when the browser's last
   packet arrived in between, the connection was freed twice and the heap stopped the

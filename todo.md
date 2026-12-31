@@ -220,8 +220,8 @@ least one rule under `headless_dispatch:`.
    works, and the boot log has a WARN that the device's rules run in place of
    the YAML's. This is also the first software restart after a save on a real
    chip: QEMU crashes on one, and was power-cycled instead.
-6. Watch `Missed replies` or `stats` across a **Save**. A flash write masks RX
-   edges, so one lost reply is expected and more is not.
+6. Watch `Missed replies` or `stats` across a **Save**. **Expected:** no change. A
+   flash write no longer masks RX edges.
 7. Press **Use the YAML's rules**. **Expected:** the switch does what it did in
    step 1, at once and after a restart.
 
@@ -264,17 +264,53 @@ Run steps 3 and 4 again after rebuilding `web/noble.min.js`.
    repeatedly, it is the vector *Host vectors for the unasserted shell
    outputs* wants.
 
+### Receiving while the flash is written
+
+RX edges come from an MCPWM capture interrupt, which keeps running through a flash
+write. Ordinary traffic is confirmed on 1k; a write is not. Either node; the counts
+need no other device. Do it on a build without the change too, so there is something
+to compare with.
+
+1. On the new build, connect a log viewer. **Expected:** `Receives during flash
+   writes: yes`. A `no` means the capture channel could not be had, and the boot
+   log says why.
+2. `discover`, `stats`, and a coupler or a Steinel event. **Expected:** as before.
+   `Malformed frames`, `RX glitch drop`, `undecodable` and `ISR overruns` stay at 0
+   on 1k.
+3. For the write itself, add this to the YAML of each build in turn. It writes 1 kB
+   four times a second. Take it out afterwards; it wears the flash.
+
+   ```yaml
+   interval:
+     - interval: 250ms
+       then:
+         - lambda: |-
+             struct Junk { uint32_t n[256]; };
+             static Junk junk{};
+             static auto pref = esphome::global_preferences->make_preference<Junk>(0xDA11BE4Cu);
+             for (auto &n : junk.n) n++;
+             pref.save(&junk);
+             esphome::global_preferences->sync();
+   ```
+
+4. `stats`, `discover`, `stats`. Compare how far `RX TX echo drop` and `Malformed
+   frames` moved. The first counts the edges of our own frames as the interrupt
+   sees them, so it falls short by every edge that was masked. **Expected:** the
+   old build falls short of a `discover` without the writes, and has malformed
+   frames. The new one does neither.
+5. Hold a coupler to dim for 10 s on each. **Expected:** the new build logs an `up`
+   every 0.2 s with no gap.
+
 ### The GPIO ISR-service conflict
 
-This is a defect read from ESPHome 2026.9.0 source and not reproduced.
-Reproduce it before fixing it.
+On a chip with MCPWM, such as the ESP32, the DALI component no longer installs the
+GPIO ISR service, so ESPHome's pin interrupts should work beside it. Read from
+source; neither the defect nor its end has been seen.
 
 1. Flash a test node with the `dali:` block and, declared after it, a
    `binary_sensor: - platform: gpio` on a spare pin with `mode: INPUT_PULLUP`.
-2. Short the pin to GND and release it a few times.
-3. **Expected if the defect is real:** an error from the pin's interrupt
-   attach in the boot log, and a binary sensor that never changes.
-4. Add `use_interrupt: false` to the sensor. It should now follow the pin.
+2. Short the pin to GND and release it a few times. **Expected:** the sensor
+   follows, and the boot log has no error from the pin's interrupt attach.
 
 ### Why a session closed: the idle timeout
 
@@ -997,29 +1033,6 @@ input-device enumeration* under *Fix*.
 
 ## Fix
 
-### P0 — The RX edge interrupt is not IRAM-safe
-
-The TX bit clock is cache-safe in both builds. The RX handler is not: it goes
-through the GPIO ISR service, which was installed without
-`ESP_INTR_FLAG_IRAM`.
-
-- Every NVS commit masks it: light restore state, the group map, the backup.
-  So a backward frame or event that arrives during a commit loses edges, and
-  decodes as silence or garbage.
-- The service is shared with ESPHome, which installs it on its own terms. This
-  and *The DALI PHY can break every other GPIO interrupt* want one fix.
-
-None of the fixes `project_log.md` weighed on 2026-09-25 fixes both. A fourth,
-MCPWM capture, went in as `9d1c241` and came out again: on 1k it lost replies that
-the GPIO interrupt hears every time. See `project_log.md`, 2026-12-31, and Part 3,
-*RX capture off the shared GPIO ISR service*.
-
-1. **The reason is found:** the capture unit gives a wrong direction for about 1.7% of
-   edges. Reading the pin in the same callback, as the GPIO interrupt does, gave six
-   perfect walks out of six on 1k.
-2. **Bring it back with the pin read,** on a branch first. Then the flash-write test it
-   never had, and a day on 1k, before `dev`.
-
 ### P2 — The web shell can hold a socket lwIP has already freed
 
 Read from source; not seen. After `web_linger()` a connection can sit in `TIME_WAIT`
@@ -1080,29 +1093,24 @@ detection, avoidance and recovery. Its receiver accepts a send-twice pair whose
 stop conditions are up to 94 ms apart, which is looser than the scheduler's own
 bracket.
 
-### P1 — The DALI PHY can break every other GPIO interrupt
+### P2 — RX on a chip without MCPWM
 
-`dali_phy_init()` installs the shared GPIO ISR service with flags `0`, and
-accepts `ESP_ERR_INVALID_STATE` if someone got there first. ESPHome's
-`ESP32InternalGPIOPin::attach_interrupt()` installs it with
-`ESP_INTR_FLAG_LEVEL3`. It treats `ESP_ERR_INVALID_STATE` as failure: it logs
-an error and returns without registering its handler.
+The ESP32-S2, C3 and C2 have no MCPWM, and no site runs one. There `dali_phy.c`
+still takes RX edges from the shared GPIO ISR service, with both of its faults:
 
-So when the DALI component sets up first, anything that attaches a pin
-interrupt later is dead. Both components sit at `setup_priority::HARDWARE`,
-and registration order breaks the tie. The most visible victim is a `gpio`
-binary sensor, which on ESP32 defaults to interrupt mode and stops polling.
-Neither tracked config has one, and `use_interrupt: false` is the workaround.
+- **It is masked during a flash write,** so a frame that arrives then is lost.
+- **It can break every other GPIO interrupt.** `dali_phy_init()` installs the
+  service, and ESPHome's `ESP32InternalGPIOPin::attach_interrupt()` treats a
+  service someone else installed as a failure. When the DALI component sets up
+  first, a `gpio` binary sensor never changes. `use_interrupt: false` is the
+  workaround.
 
-Fixes, cheapest first:
+Fixes: install the service after ESPHome's own `setup()`, for the second. RMT
+receive, which every variant has, for both; it hands over whole frames as durations
+once the line has been idle, so the decoder's input would change.
 
-- Move the install out of `setup()`, so ESPHome always installs first.
-- Attach RX through ESPHome's own pin API.
-- Fix ESPHome upstream to accept an already installed service.
-
-Part 3, *RX capture off the shared GPIO ISR service*, takes the first as its
-step 1 and fixes the RX interrupt with it. Reproduce the defect first: *The
-GPIO ISR-service conflict*.
+An ESP32 falls back to the same path if something else has the MCPWM capture timer
+of group 0. ESPHome has nothing that does.
 
 ### P1 — Entity limits fail silently
 
@@ -1491,68 +1499,6 @@ wrong goes here.
 
 # Part 3 — Design
 
-## RX capture off the shared GPIO ISR service
-
-Tried once with MCPWM capture, `9d1c241`, and taken out again: it lost replies on 1k.
-What follows is the design as it was before that. It would fix *P0 — The RX edge
-interrupt is not IRAM-safe* and *P1 — The DALI PHY can break every other GPIO
-interrupt* together.
-
-**The problem.** The RX edge interrupt goes through the GPIO ISR service, which
-every GPIO interrupt in the firmware shares, ESPHome's included. Two things
-follow:
-
-- It is masked during every flash write, because one handler on a shared
-  interrupt that is not IRAM-safe makes all of them non-IRAM. An edge during an
-  NVS commit is lost.
-- Whoever installs the service first sets its flags. ESPHome refuses a service
-  someone else installed, so a pin interrupt that attaches after DALI's
-  `setup()` never gets its handler.
-
-**What was weighed.** The first three are from `project_log.md`, 2026-09-25.
-
-| Option | Conflict | IRAM | Cost |
-|---|---|---|---|
-| Install after ESPHome's `setup()` | Fixed | Not fixed | Small |
-| Attach RX through ESPHome's pin API | Fixed | Not fixed | Small; ties the PHY to ESPHome, which the layering forbids |
-| Fix ESPHome upstream, then install with `ESP_INTR_FLAG_IRAM` | Fixed | Fixed, if every other handler is IRAM-safe, which is not ours to promise | Waits on upstream |
-| Capture RX edges with a peripheral that has its own interrupt | Fixed: DALI leaves the service | Fixed: that driver's ISR can be made cache-safe on its own | A new RX front end in the PHY |
-
-**The fourth, in more detail.** Two ESP32 peripherals could do it:
-
-- **MCPWM capture.** It timestamps each edge in hardware and raises an
-  interrupt per edge, with its direction. That maps onto the buffer-first
-  model unchanged: the capture ISR pushes timestamp and level into the same
-  ring, and the decoder does not change. The edge time comes from the capture
-  register rather than from when the ISR ran, which is better than today. The
-  ESP32, S3, C6 and H2 have it; the S2, C3 and C2 do not.
-- **RMT receive.** Every variant has it. It hands over whole frames as
-  level-and-duration pairs once the line has been idle for a set time, so the
-  decoder's input changes from edges to durations. Absolute times must be
-  inferred from when the frame completed. ESPHome's `remote_receiver` and
-  `remote_transmitter` share the channels.
-
-**Intended implementation, if approved.** Capture with MCPWM where the variant
-has it, and keep the GPIO path for the rest.
-
-1. The GPIO path installs its service only after ESPHome's own `setup()` has
-   run, so it never takes the service first. That alone fixes the conflict on
-   every variant.
-2. On MCPWM variants, a capture channel on the RX pin, both edges, pushes into
-   the existing ring from an IRAM-safe callback. Set the driver's cache-safe
-   option, the MCPWM counterpart of `CONFIG_GPTIMER_ISR_CACHE_SAFE`, in
-   `__init__.py` and `sdkconfig.defaults`; check its name on IDF 5.5.6 and
-   6.1.1.
-3. The self-echo and settle suppression move into the capture callback, which
-   keeps the ISR rules: no logging, no allocation, counters only.
-4. `rx_activity_unreported()` and the reply windows keep working, provided
-   capture timestamps are converted to the `esp_timer` microseconds the
-   scheduler compares them with.
-
-**Verification.** *Bus timing with a logic analyzer*, plus a bench check:
-stream frames while forcing NVS commits, as the 2026-09-25 stack review
-proposed for TX, and compare decoded frames against a capture.
-
 ## The web interface as the main configuration
 
 **Direction, set by the operator on 2026-12-30:** the web page is where a
@@ -1582,9 +1528,7 @@ is a client of shell verbs and implements none itself.
   `project_log.md`, 2026-12-30.
 - **A light is saved, then applied by a restart.** ESPHome decides an entity's
   visibility once per boot, and the light and sensor tables are read without a
-  lock because nothing changes them after `setup()`. One save per restart also
-  keeps NVS commits rare; see *P0 — The RX edge interrupt is not IRAM-safe*.
-  Dispatch rules need no restart: the DALI task takes a new set between two
+  lock because nothing changes them after `setup()`. Dispatch rules need no restart: the DALI task takes a new set between two
   events.
 - **One owner at a time.** The device's rules replace the YAML's whole, and
   `rule forget` goes back. Lights cannot work so, because a YAML light is an
@@ -1923,8 +1867,6 @@ the HA console became a second implementation.
 
 **What it cannot show today:**
 - Anything from before the session opened, except the capture ring.
-- Frames lost during an NVS commit; see *P0 — The RX edge interrupt is not
-  IRAM-safe*.
 - Which foreign master a backward frame answered. It can say only which frame
   it followed.
 

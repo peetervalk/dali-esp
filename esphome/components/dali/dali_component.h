@@ -183,6 +183,7 @@ class DaliComponent : public Component {
 
   void setup() override;
   void loop() override;
+  void dump_config() override;
 
   float get_setup_priority() const override { return setup_priority::HARDWARE; }
 

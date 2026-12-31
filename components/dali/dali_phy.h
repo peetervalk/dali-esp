@@ -6,7 +6,8 @@
  * Responsibilities:
  *   - Manchester encoding and decoding
  *   - TX state machine driven by GPTIMER ISR (104 µs ticks, 4× oversampling)
- *   - RX edge capture via GPIO ISR → ring buffer → task-context decode
+ *   - RX edges via MCPWM capture ISR, or a GPIO ISR on a chip without MCPWM,
+ *     → ring buffer → task-context decode
  *   - Bus idle detection
  *   - Half-duplex TX/RX mode switching
  *
@@ -129,6 +130,13 @@ void dali_phy_rx_process(void);
  * Stops any in-progress TX.  Task context only.
  */
 DaliError dali_phy_reset(void);
+
+/*
+ * Does the RX interrupt keep running while the flash is written? True once
+ * dali_phy_init() has put it on a capture channel. False where it had to use the
+ * shared GPIO interrupt: a frame that arrives during a write is then lost.
+ */
+bool dali_phy_rx_survives_flash_write(void);
 
 /*
  * Read the current RX-side logic level, if available.

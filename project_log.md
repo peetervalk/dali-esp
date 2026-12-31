@@ -36,6 +36,14 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-31 (RX by MCPWM capture again, the level from the pin)
+
+`9d1c241` brought back, with one difference: the capture callback reads the pin for the
+level after an edge and ignores the direction the capture unit gives. The same code
+under `diag-1k`'s counters did seven perfect walks on 1k that day; see the entries
+below. This branch itself has not met a bus. QEMU has no MCPWM, so nothing of it runs
+there. Every function the interrupt reaches is in IRAM.
+
 ### Verified locally on 2026-12-31 (a connection its peer closed first, on top of `e776c40`)
 
 `web_linger()` now asks lwIP for the state after `shutdown(SHUT_WR)`, and closes at
