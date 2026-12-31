@@ -8357,6 +8357,15 @@ void dali_shell_dispatch(const char *line)
         return;
     }
 
+#ifndef DALI_HOST_BUILD
+    /* Diagnostic only; not for dev or main. */
+    if (strncmp(line, "diag ", 5) == 0) {
+        extern void dali_diag_cmd(const char *what, void (*out)(const char *fmt, ...));
+        dali_diag_cmd(line + 5, shell_printf);
+        return;
+    }
+#endif
+
     DaliCliTokens tokens;
     const DaliCliCommandSpec *spec = NULL;
 

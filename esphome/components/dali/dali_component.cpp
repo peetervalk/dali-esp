@@ -1624,8 +1624,32 @@ void DaliComponent::dump_config()
                   dali_phy_rx_survives_flash_write() ? "yes" : "no");
 }
 
+/* Diagnostic only; not for dev or main. 1 kB four times a second while asked to,
+ * for ten minutes at most, so that it cannot be left on. */
+extern "C" volatile uint32_t g_dali_diag_flash_want;
+extern "C" void dali_diag_flash_mark(bool on, bool ok);
+static void diag_flash_loop()
+{
+    struct Junk { uint32_t n[256]; };
+    static Junk junk{};
+    static uint32_t last = 0u, since = 0u;
+    const uint32_t now = millis();
+    if (g_dali_diag_flash_want == 0u) { since = 0u; return; }
+    if (since == 0u) since = now | 1u;
+    if (now - since > 600000u) { g_dali_diag_flash_want = 0u; return; }
+    if (now - last < 250u) return;
+    last = now;
+    static auto pref = global_preferences->make_preference<Junk>(0xDA11BE4Cu);
+    for (auto &n : junk.n) n++;
+    pref.save(&junk);
+    dali_diag_flash_mark(true, false);
+    const bool ok = global_preferences->sync();
+    dali_diag_flash_mark(false, ok);
+}
+
 void DaliComponent::loop()
 {
+    diag_flash_loop();
     /* ── Bus state from snooping / query replies ── */
     /* flush_pending_write() also collects the scheduler completion for a
      * light's in-flight command, so it runs during a scan too; the entity

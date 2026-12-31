@@ -147,6 +147,49 @@ static uint8_t s_rx_gpio;
 #ifndef DALI_HOST_BUILD
 static gptimer_handle_t s_gptimer;
 
+/* ---- Diagnostic only; not for dev or main. ------------------------------ *
+ * Index 0: no test write going on. Index 1: inside one. */
+typedef struct { uint32_t n, over[6], max; } DiagHist;
+typedef struct {
+    uint32_t seq, data, end_us, w_start_us, w_end_us;
+    uint16_t dev_max, late_max, done_to_idle_10us;
+    uint8_t  bits, echo, in_done, after, decoded, garbled, overlap;
+} DiagTx;
+#define DIAG_RING 220u
+static const uint32_t s_diag_us[6] = { 20u, 50u, 104u, 208u, 416u, 1000u };
+static const uint32_t s_diag_ms[6] = { 1000u, 2000u, 3500u, 5000u, 10000u, 20000u };
+static DRAM_ATTR volatile DiagHist s_diag_rx[2], s_diag_txd[2], s_diag_done[2], s_diag_loop[2];
+static volatile uint32_t s_diag_merged[2], s_diag_in_done, s_diag_cut;
+static volatile uint32_t s_diag_base, s_diag_base_ok, s_diag_last_pin;
+static volatile uint32_t s_diag_last_half_us, s_diag_done_us, s_diag_proc_us;
+static volatile DiagTx   s_diag_cur;
+static DiagTx            s_diag_ring[DIAG_RING];
+static uint32_t          s_diag_ring_n, s_diag_ring_lost, s_diag_seq;
+static volatile uint32_t s_diag_writing, s_diag_w_start_us, s_diag_w_end_us, s_diag_w_count;
+static volatile uint32_t s_diag_w_ok, s_diag_w_bad, s_diag_w_max_us;
+static uint32_t          s_diag_w_at_tx;
+/* Bit 0: only a frame still going out counts as our echo. Bit 1: a frame is not
+ * over while edges are waiting. Neither: as fix-1k is. */
+static volatile uint32_t s_diag_fix;
+volatile uint32_t        g_dali_diag_flash_want;
+
+static inline __attribute__((always_inline)) void diag_add(volatile DiagHist *h, uint32_t v,
+                                                           uint32_t a, uint32_t b, uint32_t c,
+                                                           uint32_t d, uint32_t e, uint32_t f)
+{
+    h->n++;
+    if (v > a) h->over[0]++;
+    if (v > b) h->over[1]++;
+    if (v > c) h->over[2]++;
+    if (v > d) h->over[3]++;
+    if (v > e) h->over[4]++;
+    if (v > f) h->over[5]++;
+    if (v > h->max) h->max = v;
+}
+#define DIAG_US(h, v) diag_add((h), (v), 20u, 50u, 104u, 208u, 416u, 1000u)
+#define DIAG_MS(h, v) diag_add((h), (v), 1000u, 2000u, 3500u, 5000u, 10000u, 20000u)
+/* ------------------------------------------------------------------------- */
+
 /* Set while dali_phy_reset() clears what the RX ISR writes. */
 static volatile uint8_t s_rx_paused;
 /* Which of the two sources above dali_phy_init() ended up with. */
@@ -260,6 +303,9 @@ static bool IRAM_ATTR rx_settle_suppression_active(uint32_t now_us)
 
 static bool IRAM_ATTR tx_rx_suppression_active(void)
 {
+    if ((s_diag_fix & 1u) != 0u) {
+        return s_tx_state == DALI_PHY_TX_BUSY;
+    }
     return s_tx_state != DALI_PHY_TX_IDLE;
 }
 
@@ -373,6 +419,9 @@ static void complete_rx_frame(void)
     DaliError err = dali_phy_decode_manchester_edges(
         s_rx_intervals, s_rx_interval_count,
         s_rx_edge_levels, s_rx_edge_count, &frame);
+#ifndef DALI_HOST_BUILD
+    if (err == DALI_OK) s_diag_cur.decoded++; else s_diag_cur.garbled++;
+#endif
     if (err == DALI_OK) {
         ESP_LOGD(TAG, "RX frame: 0x%"PRIx32" (%u bits)",
                  frame.data, (unsigned)frame.bit_length);
@@ -658,6 +707,8 @@ static bool IRAM_ATTR dali_phy_tx_isr(gptimer_handle_t timer,
         s_last_tx_end_valid = 1u;
         s_rx_settle_suppression_active = 1u;
 
+        s_diag_done_us = (uint32_t)esp_timer_get_time();
+        s_diag_cur.end_us = s_tx_frame_end_us;
         s_tx_state = DALI_PHY_TX_DONE;
         BaseType_t higher_prio_woken = pdFALSE;
         if (s_tx_notify_task != NULL) {
@@ -677,6 +728,16 @@ static bool IRAM_ATTR dali_phy_tx_isr(gptimer_handle_t timer,
     /* Output current half-bit */
     gpio_set_level(s_tx_gpio,
                    tx_pin_level_for_bus_level(s_tx_half_bits[s_tx_half_bit_idx]));
+    {
+        const uint32_t t = (uint32_t)esp_timer_get_time();
+        if (s_tx_half_bit_idx > 0u) {
+            const uint32_t gap = t - s_diag_last_half_us;
+            const uint32_t dev = gap > 416u ? gap - 416u : 416u - gap;
+            DIAG_US(&s_diag_txd[s_diag_writing ? 1 : 0], dev);
+            if (dev > s_diag_cur.dev_max) s_diag_cur.dev_max = dev > 65535u ? 65535u : (uint16_t)dev;
+        }
+        s_diag_last_half_us = t;
+    }
     s_tx_half_bit_idx++;
 
     s_isr_active = 0u;
@@ -736,8 +797,26 @@ static bool IRAM_ATTR dali_phy_rx_capture_cb(mcpwm_cap_channel_handle_t channel,
                                              void *user_ctx)
 {
     (void)channel;
-    (void)edata;
     (void)user_ctx;
+    {
+        const uint32_t w = s_diag_writing ? 1u : 0u;
+        const uint32_t raw = (uint32_t)esp_timer_get_time() * 80u - edata->cap_value;
+        const uint32_t pin = rx_bus_level_from_pin();
+        uint32_t late = 0u;
+        if (s_diag_base_ok == 0u || (int32_t)(raw - s_diag_base) < 0) {
+            s_diag_base = raw;
+            s_diag_base_ok = 1u;
+        } else {
+            late = (raw - s_diag_base) / 80u;
+        }
+        DIAG_US(&s_diag_rx[w], late);
+        if (late > s_diag_cur.late_max) s_diag_cur.late_max = late > 65535u ? 65535u : (uint16_t)late;
+        if (pin == s_diag_last_pin) s_diag_merged[w]++;
+        s_diag_last_pin = pin;
+        if (s_tx_state == DALI_PHY_TX_BUSY) s_diag_cur.echo++;
+        else if (s_tx_state == DALI_PHY_TX_DONE) { s_diag_cur.in_done++; s_diag_in_done++; }
+        else s_diag_cur.after++;
+    }
     /*
      * Only that there was an edge is taken from the capture unit.
      *
@@ -1013,6 +1092,101 @@ void dali_phy_set_rx_callback(DaliPhyRxCallback cb, void *ctx)
     s_rx_callback_ctx = ctx;
 }
 
+#ifndef DALI_HOST_BUILD
+/* Diagnostic only; not for dev or main. DALI task context. */
+static void diag_tx_begin(const DaliFrame *frame)
+{
+    DiagTx r = s_diag_cur;
+    r.overlap = (s_diag_writing != 0u || s_diag_w_count != s_diag_w_at_tx) ? 1u : 0u;
+    r.w_start_us = s_diag_w_start_us;
+    r.w_end_us = s_diag_writing ? 0u : s_diag_w_end_us;
+    const bool odd = r.dev_max > 40u || r.in_done > 0u || r.garbled > 0u || r.late_max > 104u ||
+                     (r.overlap && r.decoded == 0u);
+    if (r.seq != 0u && odd) {
+        if (s_diag_ring_n < DIAG_RING) s_diag_ring[s_diag_ring_n++] = r;
+        else s_diag_ring_lost++;
+    }
+    const DiagTx fresh = { .seq = ++s_diag_seq, .data = frame->data, .bits = frame->bit_length };
+    s_diag_cur = fresh;
+    s_diag_w_at_tx = s_diag_writing ? s_diag_w_count - 1u : s_diag_w_count;
+}
+
+void dali_diag_flash_mark(bool on, bool ok)
+{
+    const uint32_t t = (uint32_t)esp_timer_get_time();
+    if (on) {
+        s_diag_w_start_us = t;
+        s_diag_w_count++;
+        s_diag_writing = 1u;
+        return;
+    }
+    s_diag_writing = 0u;
+    s_diag_w_end_us = t;
+    if (ok) s_diag_w_ok++; else s_diag_w_bad++;
+    if (t - s_diag_w_start_us > s_diag_w_max_us) s_diag_w_max_us = t - s_diag_w_start_us;
+}
+
+static void diag_hist_print(void (*out)(const char *fmt, ...), const char *name,
+                            const volatile DiagHist *h, const uint32_t *lim)
+{
+    for (int w = 0; w < 2; w++) {
+        out("%s %s: n %lu, over", name, w ? "in write" : "no write", (unsigned long)h[w].n);
+        for (int i = 0; i < 6; i++) out(" %lu:%lu", (unsigned long)lim[i], (unsigned long)h[w].over[i]);
+        out(", max %lu us\r\n", (unsigned long)h[w].max);
+    }
+}
+
+/* diag show | reset | lost | fix <0-3> | flash on|off */
+void dali_diag_cmd(const char *what, void (*out)(const char *fmt, ...))
+{
+    if (strncmp(what, "fix ", 4) == 0 && what[4] >= '0' && what[4] <= '3') {
+        s_diag_fix = (uint32_t)(what[4] - '0');
+    } else if (strcmp(what, "flash on") == 0) {
+        g_dali_diag_flash_want = 1u;
+    } else if (strcmp(what, "flash off") == 0) {
+        g_dali_diag_flash_want = 0u;
+    } else if (strcmp(what, "lost") == 0) {
+        for (uint32_t i = 0; i < s_diag_ring_n; i++) {
+            const DiagTx *r = &s_diag_ring[i];
+            out("L %lu %06lX/%u dev %u late %u done %lu echo %u indone %u after %u ok %u bad %u w %u %ld %ld\r\n",
+                (unsigned long)r->seq, (unsigned long)r->data, r->bits, r->dev_max, r->late_max,
+                (unsigned long)r->done_to_idle_10us * 10ul, r->echo, r->in_done, r->after, r->decoded,
+                r->garbled, r->overlap, (long)(int32_t)(r->w_start_us - r->end_us),
+                r->w_end_us ? (long)(int32_t)(r->w_end_us - r->end_us) : 9999999l);
+        }
+        out("lost: %lu listed, %lu more, at frame %lu\r\n", (unsigned long)s_diag_ring_n,
+            (unsigned long)s_diag_ring_lost, (unsigned long)s_diag_seq);
+        s_diag_ring_n = 0u;
+        s_diag_ring_lost = 0u;
+        return;
+    } else if (strcmp(what, "reset") == 0) {
+        memset((void *)s_diag_rx, 0, sizeof s_diag_rx);
+        memset((void *)s_diag_txd, 0, sizeof s_diag_txd);
+        memset((void *)s_diag_done, 0, sizeof s_diag_done);
+        memset((void *)s_diag_loop, 0, sizeof s_diag_loop);
+        s_diag_merged[0] = s_diag_merged[1] = s_diag_in_done = s_diag_cut = 0u;
+        s_diag_w_ok = s_diag_w_bad = s_diag_w_max_us = 0u;
+        s_diag_ring_n = s_diag_ring_lost = 0u;
+    } else if (strcmp(what, "show") == 0) {
+        diag_hist_print(out, "rx late ", s_diag_rx, s_diag_us);
+        diag_hist_print(out, "tx uneven", s_diag_txd, s_diag_us);
+        diag_hist_print(out, "tx takeover", s_diag_done, s_diag_ms);
+        diag_hist_print(out, "task gap", s_diag_loop, s_diag_ms);
+        out("merged edges %lu / %lu in write, edges before takeover %lu, frames cut %lu\r\n",
+            (unsigned long)s_diag_merged[0], (unsigned long)s_diag_merged[1],
+            (unsigned long)s_diag_in_done, (unsigned long)s_diag_cut);
+        out("writes %lu ok, %lu failed, longest %lu us\r\n", (unsigned long)s_diag_w_ok,
+            (unsigned long)s_diag_w_bad, (unsigned long)s_diag_w_max_us);
+    } else {
+        out("diag show | reset | lost | fix 0-3 | flash on|off\r\n");
+        return;
+    }
+    out("diag: fix %lu, flash %s, rx by %s, frame %lu\r\n", (unsigned long)s_diag_fix,
+        g_dali_diag_flash_want ? "on" : "off", s_rx_by_capture ? "capture" : "gpio",
+        (unsigned long)s_diag_seq);
+}
+#endif
+
 DaliError dali_phy_tx(const DaliFrame *frame)
 {
     if (frame == NULL || frame->bit_length == 0u ||
@@ -1063,6 +1237,9 @@ DaliError dali_phy_tx(const DaliFrame *frame)
     s_tx_first_stop_half_bit = (uint8_t)(len - 4u);
     s_tx_half_bit_idx    = 0u;
     s_tx_tick_count      = 0u;
+#ifndef DALI_HOST_BUILD
+    diag_tx_begin(frame);
+#endif
     s_tx_state           = DALI_PHY_TX_BUSY;
 
     ESP_LOGD(TAG, "TX start: 0x%0*" PRIx32 " (%d-bit)",
@@ -1106,6 +1283,13 @@ DaliError dali_phy_tx(const DaliFrame *frame)
     }
 
     s_tx_state = DALI_PHY_TX_IDLE;
+    {
+        const uint32_t now = (uint32_t)esp_timer_get_time();
+        const uint32_t d = now - s_diag_done_us;
+        DIAG_MS(&s_diag_done[s_diag_w_count != s_diag_w_at_tx ? 1 : 0], d);
+        s_diag_cur.done_to_idle_10us = d > 655350u ? 65535u : (uint16_t)(d / 10u);
+        s_diag_proc_us = now;
+    }
     /* Settle suppression was armed in the TX ISR at the precise TX-done moment. */
     ESP_LOGD(TAG, "TX done");
 #else
@@ -1144,6 +1328,13 @@ void dali_phy_rx_process(void)
      * edges to compute a gap.
      */
     uint32_t entry;
+#ifndef DALI_HOST_BUILD
+    {
+        const uint32_t now = (uint32_t)esp_timer_get_time();
+        if (s_diag_proc_us != 0u) DIAG_MS(&s_diag_loop[g_dali_diag_flash_want ? 1 : 0], now - s_diag_proc_us);
+        s_diag_proc_us = now;
+    }
+#endif
     while (dali_rb_pop(&s_rx_rb, &entry) == DALI_OK) {
         uint32_t ts_us = entry & RX_TS_VALUE_MASK;
         uint8_t  level = (uint8_t)(entry & 0x01u);
@@ -1224,7 +1415,11 @@ void dali_phy_rx_process(void)
         uint32_t now_us  = (uint32_t)esp_timer_get_time() & RX_TS_VALUE_MASK;
         uint32_t silence = now_us - s_rx_last_edge_ts_us;
         if (silence >= RX_FRAME_GAP_MIN_US) {
-            complete_rx_frame();
+            const bool more = !dali_rb_empty(&s_rx_rb);
+            if (more) s_diag_cut++;
+            if (!more || (s_diag_fix & 2u) == 0u) {
+                complete_rx_frame();
+            }
         }
 #else
         /* Host build: no real time source; just drain. */
