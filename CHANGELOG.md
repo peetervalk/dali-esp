@@ -97,7 +97,8 @@ Two things an upgrade can meet:
     complete scan has verified is still read.
   - The start, a scan, **Refresh State** and `poll_interval` read every light, as
     before.
-  - **Host-tested.** **Unverified** on a bus.
+  - **Hardware-verified** on 1k for one group dimmed by a coupler: one light of
+    seven was read. Lights that share gear are **host-tested** only.
 - **ESPHome 2026.9.0 or newer is required.** An older one is refused with a
   message that says so; until now the minimum was only written in
   `manifest.json`, which ESPHome does not read. 2026.9.0 is the first release
@@ -106,6 +107,21 @@ Two things an upgrade can meet:
 
 ### Fixed
 
+- **A frame that arrived while the flash was being written could be lost or
+  garbled.** ESPHome writes its flash whenever a light's state, the group map, a
+  backup, a rule or a light list is saved. A lost reply was asked for again; a wall
+  switch's command was not, and Home Assistant then showed the old state. The
+  receive interrupt is now an MCPWM capture channel's, which keeps running through
+  a write.
+  - The config dump says `Receives during flash writes: yes`.
+  - An ESP32-S2, C3 or C2 has no MCPWM and is as before.
+  - **Unverified** on a device. Compiled for the ESP32, S3 and C3, on ESP-IDF 6.1.1
+    and 5.5.5, and traced in the built firmware: the interrupt reaches nothing in
+    flash.
+- **A `gpio` binary sensor could stay dead beside the DALI component.** The
+  component installed the interrupt service all pins share, and ESPHome refuses one
+  that is already there. On a chip with MCPWM it no longer does. **Unverified:** the
+  fault was read from ESPHome's source, not seen.
 - **`export config` wrote `action: off` without quotes,** which YAML reads as a
   boolean and the schema refuses. An export holding a rule with that action did
   not validate. **Verified** by validating an export from QEMU.

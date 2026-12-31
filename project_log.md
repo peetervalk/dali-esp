@@ -36,6 +36,64 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-31 (RX edges by MCPWM capture, on top of `73b06e8`)
+
+The fix for *P0 — The RX edge interrupt is not IRAM-safe*, as designed in Part 3 of
+`todo.md`, *RX capture off the shared GPIO ISR service*, with the operator's
+go-ahead. **Nothing here touched a device or a bus, and no host test reaches this
+code.** What was checked is that it compiles, and what the interrupt can reach.
+
+- **What changed.** RX edges come from an MCPWM capture channel, whose interrupt is
+  its own and is cache-safe by `CONFIG_MCPWM_ISR_CACHE_SAFE`. The GPIO ISR service
+  stays as the path for a chip without MCPWM, and for one whose capture timer is
+  taken. `dali_phy_reset()` stops the producer with a flag on both paths.
+- **One departure from the design.** It wanted the capture register's timestamps,
+  converted to `esp_timer` microseconds. The time is still taken in the interrupt,
+  which is no longer late once it runs through a flash write. So the settle
+  suppression, the reply windows and the idle check compare what they always have.
+- **The interrupt reaches nothing in flash.** From IDF's shared dispatcher, the
+  driver's handler and the callback, every function was followed through the
+  disassembly of four images: both sites' firmware, 2k's with PSRAM, the native
+  firmware, and `dali_test.yaml` on ESP-IDF 5.5.5. All of them are in IRAM. The only
+  flash addresses among them belong to FreeRTOS's own assertions, read by a chip
+  that is already aborting.
+- **The driver is the same** on IDF 5.5.5 and 6.1.1: the capture interrupt, its
+  option, and its place in IRAM. ESPHome excludes the driver and uses it nowhere.
+- **Host suites: 37/37,** which shows only that the decoder and the scheduler were
+  not disturbed.
+- **Builds.** `dali_test.yaml` on ESPHome 2026.12.1 and on 2026.9.0, the oldest
+  supported, which is on ESP-IDF 5.5.5; the two sites' own configs; and the native
+  firmware on 6.1.1, whose existing `sdkconfig` took the new option by itself. The
+  component alone was compiled for the S3, which has the capture path, and the C3,
+  which has only the GPIO one. `dali_test.yaml` links at 148,767 B of static RAM, 32 B
+  more.
+
+Not covered:
+
+- A chip. Above all, that edges arrive with the right level: a falling pin is read
+  as the bus going high, by the direction the capture reports and not by reading the
+  pin.
+- A flash write. The procedure is *Receiving while the flash is written* in
+  `todo.md`.
+- The fallback when the capture timer is taken.
+
+### Verified on 2026-12-31 on 1k (only the light that moved read back; `73b06e8`)
+
+Step 1 of *Couplers followed, and only what moved read back*, as `todo.md` had it.
+The operator flashed 1k, with no rules on it, pressed the g5 coupler on, held it to
+dim, pressed it off, and sent the log. The count in the `firing` line first appears
+in `73b06e8`, so the node runs it.
+
+- **`deferred level query firing: 1 of 7 lights`,** 0.6 s after the last `up`. One
+  profile read and one level read followed, both of a0, and only `DALI Group 5` was
+  published.
+- **0.28 s from the read firing to the light published,** and the bus was done with
+  it. The same press took 1.4 s and seven lights on `5ee3592`.
+- **1k's stored group map is verified.** Otherwise all seven would have been read.
+
+Not covered: two groups dimmed together, a full refresh on this build, a rule beside
+the coupler's own command, and a press during a scan.
+
 ### Verified locally on 2026-12-31 (reading back only what moved, on top of `5ee3592`)
 
 A command that leaves a level unknown used to re-read every light. It now re-reads

@@ -133,6 +133,8 @@ ISR code must remain minimal:
 - No ESPHome calls.
 - Use counters for ISR-visible errors.
 - All ISR-called functions must be `IRAM_ATTR`.
+- Both PHY ISRs run while the flash is being written. Nothing they reach may be in
+  flash: no function outside IRAM, no `const` table, no string.
 
 RX must follow the buffer-first model:
 

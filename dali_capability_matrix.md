@@ -239,7 +239,7 @@ a gap.
 | Event decode | `dali_event_*` | `events`, `capture`, `find switches` | yes | yes | yes |
 | Event dispatch rules | `dali_dispatch_*` | n/a | yes | yes | yes |
 | Following another master's commands without a rule | `dali_dispatch_follow` | n/a | yes | partial (1k, 2026-12-31, with no rules: on-step, up and off to one group; RECALL MAX, scenes, direct levels, and a press during a scan not seen) | yes (automatic) |
-| Reading back only the lights a command can have moved | `dali_group_map_may_share_gear`, `dali_refresh_cursor_request_entries` | n/a | yes | no | yes (automatic) |
+| Reading back only the lights a command can have moved | `dali_group_map_may_share_gear`, `dali_refresh_cursor_request_entries` | n/a | yes | partial (1k, 2026-12-31: one group dimmed, one light of seven read; no groups that share gear) | yes (automatic) |
 | Dispatch rules set on the device | `dali_rules_*` | `rule`, which says nothing dispatches there | yes | no | yes (`rule`, `export rules`) |
 | Dispatch state from transmission, not admission | `dali_dispatch_cb` | n/a | yes | no | yes |
 | Dispatch on instance group vs device group, and on instance type | `DaliDispatchKey.group_kind`, `match_instance_type` | n/a | yes | no | yes (YAML `instance_group`, `device_group`, `instance_type`) |
@@ -270,6 +270,7 @@ read back on a bus: SET EVENT SCHEME, on two Steinel instances on 2k on
 |---|---|---|---|---|---|
 | Spacing from received frames: 22 Te after a reply, 13.5 ms after the stop condition of anything else | scheduler, `DALI_AFTER_*_GAP_US` | every verb | yes | yes (2k, 2026-11-12, from `capture` timestamps: at least 10.7 ms after 195 replies and 16.2 ms after 3 events; not yet with a logic analyzer) | yes |
 | TX declined while another master's frame is unreported | `dali_phy_tx` → `DALI_ERR_BUS_ACTIVE` | `stats` (`TX deferred (RX)`, which counts declined passes) | yes | partial (2k, 2026-11-12: the counter rises with event traffic and the gaps after events hold; no single decline was matched to a frame) | yes |
+| Receiving while the flash is written | `dali_phy.c`, MCPWM capture; `dali_phy_rx_survives_flash_write` | every verb | no (hardware) | no | yes, but not on an S2, C3 or C2 |
 | Pre-TX idle check from the RX edge stamp | `dali_phy_tx` | every verb | yes | partial (2k, 2026-11-12: `Bus idle fails` 0 through event traffic; the stuck-bus path needs a bench) | yes |
 | Send-twice pair sent again when another frame splits it | scheduler `send_twice` | `raw2`, every send-twice verb | yes | no (no device on site can split a pair; needs a bench) | yes |
 | Priority, randomisation, collision detection | none | n/a | no | no | no |
