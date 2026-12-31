@@ -112,6 +112,11 @@ Two things an upgrade can meet:
   request of a walk now waits until the bus has been quiet for 23.5 ms, for 100 ms at
   most. A walk takes longer for it: 55.5 s and not 49 on 1k.
   **Hardware-verified** on 1k, with 25 coupler commands during one walk.
+- **A reply that came while the flash was being written could be dropped.** The write
+  holds up the DALI task, and until that task ran, whatever arrived was taken for the
+  echo of our own frame. The interrupt that ends the frame now ends that too. Every
+  version does this. **Hardware-verified** on 1k in a diagnostic build: with a write
+  four times a second, 18 replies dropped in a `discover` before, none after.
 - **A frame that arrived while the flash was being written could be lost or
   garbled.** ESPHome writes its flash whenever a light's state, the group map, a
   backup, a rule or a light list is saved. A lost reply was asked for again; a wall

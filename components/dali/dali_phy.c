@@ -258,9 +258,17 @@ static bool IRAM_ATTR rx_settle_suppression_active(uint32_t now_us)
     return false;
 }
 
+/*
+ * Is what the RX interrupt sees our own frame going out?
+ *
+ * Until the TX ISR sets DONE, and no longer: it has armed the settle window by
+ * then, which covers what is left of the echo. The state goes back to IDLE only
+ * when the DALI task runs, and a flash write can hold that task past the start of
+ * the reply, which this then took for an echo and dropped.
+ */
 static bool IRAM_ATTR tx_rx_suppression_active(void)
 {
-    return s_tx_state != DALI_PHY_TX_IDLE;
+    return s_tx_state == DALI_PHY_TX_BUSY;
 }
 
 static DaliError wait_for_bus_idle_before_tx(void)
