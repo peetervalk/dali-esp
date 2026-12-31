@@ -1586,9 +1586,17 @@ void dali_shell_on_trace(const DaliSchedTraceEvent *event, void *ctx)
  * --------------------------------------------------------------------------*/
 #ifndef DALI_HOST_BUILD
 
+#ifndef DALI_HOST_BUILD
+/* Diagnostic only; not for dev or main. */
+extern void dali_diag_heap_print(void (*out)(const char *fmt, ...));
+extern void dali_diag_rx_print(void (*out)(const char *fmt, ...));
+extern int  dali_diag_rx_source(int which);
+#endif
 static void cmd_stats(void)
 {
 #ifndef DALI_HOST_BUILD
+    dali_diag_heap_print(shell_printf);
+    dali_diag_rx_print(shell_printf);
     uint32_t capture_dropped = 0u;
     bool capture_enabled = false;
     uint8_t capture_count =
@@ -8349,6 +8357,17 @@ void dali_shell_dispatch(const char *line)
     if (line == NULL || !s_attached) {
         return;
     }
+
+#ifndef DALI_HOST_BUILD
+    /* Diagnostic only; not for dev or main. */
+    if (strncmp(line, "diag ", 5) == 0) {
+        const char *what = line + 5;
+        int which = strcmp(what, "capture") == 0 ? 0 : strcmp(what, "pin") == 0 ? 1 : strcmp(what, "gpio") == 0 ? 2 : -1;
+        if (which < 0) shell_printf("diag capture | pin | gpio\r\n");
+        else shell_printf("diag %s: %d\r\n", what, dali_diag_rx_source(which));
+        return;
+    }
+#endif
 
     DaliCliTokens tokens;
     const DaliCliCommandSpec *spec = NULL;

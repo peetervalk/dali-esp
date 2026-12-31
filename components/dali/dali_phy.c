@@ -730,6 +730,11 @@ static void IRAM_ATTR dali_phy_rx_isr(void *arg)
     rx_edge_from_isr((uint32_t)rx_bus_level_from_pin());
 }
 
+/* Diagnostic only; not for dev or main. [0] our own frames, [1] everything else. */
+typedef struct { uint32_t edges, disagree, same_edge, same_pin, late20, late200, close20, close150; int32_t late_max; } DaliDiagRx;
+static volatile DaliDiagRx g_diag_rx[2];
+static volatile uint32_t s_diag_last_t, s_diag_last_cap, s_diag_last_lvl, s_diag_last_pin, s_diag_use_pin;
+
 #if DALI_PHY_HAS_CAPTURE
 static bool IRAM_ATTR dali_phy_rx_capture_cb(mcpwm_cap_channel_handle_t channel,
                                              const mcpwm_capture_event_data_t *edata,
@@ -740,7 +745,27 @@ static bool IRAM_ATTR dali_phy_rx_capture_cb(mcpwm_cap_channel_handle_t channel,
     /* The receive optocoupler inverts: a falling pin is the bus going high.
      * edata->cap_value is a finer time than the one taken above, but on a clock
      * of its own. Every window downstream compares esp_timer microseconds. */
-    rx_edge_from_isr(edata->cap_edge == MCPWM_CAP_EDGE_NEG ? 1u : 0u);
+    const uint32_t lvl = edata->cap_edge == MCPWM_CAP_EDGE_NEG ? 1u : 0u;
+    const uint32_t pin = rx_bus_level_from_pin();
+    const uint32_t t = (uint32_t)esp_timer_get_time();
+    volatile DaliDiagRx *d = &g_diag_rx[tx_rx_suppression_active() ? 0 : 1];
+    const uint32_t dt = t - s_diag_last_t;
+    const uint32_t dc = (edata->cap_value - s_diag_last_cap) / 80u;
+    d->edges++;
+    if (lvl != pin) d->disagree++;
+    if (lvl == s_diag_last_lvl) d->same_edge++;
+    if (pin == s_diag_last_pin) d->same_pin++;
+    if (dt < 50000u) {
+        const int32_t late = (int32_t)(dt - dc);
+        if (late > 20) d->late20++;
+        if (late > 200) d->late200++;
+        if (late > d->late_max) d->late_max = late;
+        if (dc < 20u) d->close20++;
+        else if (dc < 150u) d->close150++;
+    }
+    s_diag_last_t = t; s_diag_last_cap = edata->cap_value;
+    s_diag_last_lvl = lvl; s_diag_last_pin = pin;
+    rx_edge_from_isr(s_diag_use_pin ? pin : lvl);
     return false;
 }
 
@@ -1266,6 +1291,40 @@ DaliError dali_phy_reset(void)
     rx_debug_clear();
     ESP_LOGD(TAG, "PHY reset");
     return DALI_OK;
+}
+
+void dali_diag_rx_print(void (*out)(const char *fmt, ...))
+{
+#ifndef DALI_HOST_BUILD
+    out("RX source:        %s\r\n", !s_rx_by_capture ? "gpio" : s_diag_use_pin ? "capture, level from the pin" : "capture");
+    for (int i = 0; i < 2; i++) {
+        volatile DaliDiagRx *d = &g_diag_rx[i];
+        out("  %s edges=%u disagree=%u same_edge=%u same_pin=%u",
+            i ? "bus:" : "own:", (unsigned)d->edges, (unsigned)d->disagree, (unsigned)d->same_edge, (unsigned)d->same_pin);
+        out(" late>20us=%u late>200us=%u", (unsigned)d->late20, (unsigned)d->late200);
+        out(" late_max=%d close<20us=%u close<150us=%u\r\n", (int)d->late_max, (unsigned)d->close20, (unsigned)d->close150);
+    }
+#endif
+}
+
+/* 0 capture, 1 capture with the level read from the pin, 2 the GPIO interrupt */
+int dali_diag_rx_source(int which)
+{
+#ifndef DALI_HOST_BUILD
+    s_rx_paused = 1u;
+    rx_edges_stop(s_rx_gpio);
+    for (int i = 0; i < 2; i++) { volatile uint8_t *b = (volatile uint8_t *)&g_diag_rx[i]; for (size_t k = 0; k < sizeof(DaliDiagRx); k++) b[k] = 0u; }
+    s_diag_use_pin = which == 1;
+    esp_err_t ret = ESP_FAIL;
+#if DALI_PHY_HAS_CAPTURE
+    if (which != 2) { ret = rx_capture_start(s_rx_gpio); s_rx_by_capture = ret == ESP_OK; }
+#endif
+    if (which == 2) { s_rx_by_capture = false; ret = rx_gpio_isr_start(s_rx_gpio); }
+    s_rx_paused = 0u;
+    return (int)ret;
+#else
+    (void)which; return 0;
+#endif
 }
 
 bool dali_phy_rx_survives_flash_write(void)

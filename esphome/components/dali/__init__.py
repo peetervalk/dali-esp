@@ -678,6 +678,10 @@ async def to_code(config):
     add_idf_sdkconfig_option("CONFIG_GPIO_CTRL_FUNC_IN_IRAM", True)
     add_idf_sdkconfig_option("CONFIG_MCPWM_ISR_CACHE_SAFE", True)
 
+    # Diagnostic only; not for dev or main. See dali_diag_heap.cpp.
+    cg.add_build_flag("-Wl,--wrap=heap_caps_free")
+    cg.add_build_flag("-Wl,--wrap=heap_caps_malloc_default")
+
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     cg.add(var.set_pins(config[CONF_TX_PIN], config[CONF_RX_PIN]))
