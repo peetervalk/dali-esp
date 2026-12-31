@@ -447,6 +447,7 @@ static void scan_task(void *arg) {
         .transact_sequence = scan_sync_sequence_transact,
         .ctx               = nullptr,
     };
+    transport.yield = [](bool on, void * /*ctx*/) { dali_sched_set_yield(on); };
 
     ESP_LOGI(TAG, "Scanning DALI bus...");
 

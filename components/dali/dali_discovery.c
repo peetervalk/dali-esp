@@ -1238,8 +1238,15 @@ DaliError dali_discovery_scan_ex(DaliDiscoveryInventory *inventory,
         }
     }
 
+    /* A wall switch must still work during a walk. */
+    if (transport->yield != NULL) {
+        transport->yield(true, transport->ctx);
+    }
     DaliError err = discovery_scan_walk(inventory, transport, found_cb,
                                         found_ctx, found_out);
+    if (transport->yield != NULL) {
+        transport->yield(false, transport->ctx);
+    }
 
     /*
      * Released whenever a START was attempted, including when it reported

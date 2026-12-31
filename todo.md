@@ -698,14 +698,15 @@ sitting on its address. Host-tested only.
 
 ### A coupler press during a walk
 
-A status probe that meets another master's frame is now asked once more, so a
-coupler press no longer ends a `discover`. Host-tested only.
+1k's couplers have no address and do not hear `quiescent on`. On 2026-12-31 the lamps
+followed one only after a long while during a `discover`. Each request of a walk now
+waits for 23.5 ms of quiet first, which is host-tested only.
 
-1. Run `discover`, and press a coupler button every few seconds until it ends.
-2. **Expected:** the walk completes with all sixteen, and the pressed lamps
-   follow the coupler. A press inside a reply window costs one more status
-   query at that address. The walk's own second query is not a scheduler retry,
-   so `TX retries` does not count it; `capture` shows it.
+1. Run `discover`, and hold a coupler at dim-up, let go and press off, until it ends.
+2. **Expected:** the lamps follow about as they do without a walk. The walk completes
+   with all sixteen, their types, and no note but the one that counts the presses.
+3. Note how long the walk took. It was 49.0 s before. By calculation it is about 54.
+4. If the lamps still lag, `capture` during the walk shows how long a coupler waits.
 
 ### `restore groups`
 
@@ -1054,12 +1055,8 @@ source off until it ends. On 2k on 2026-11-12:
 - 150 queries back to back delayed two Steinel events by 0.82 s and 0.17 s.
 - Spaced 200 ms apart, the events kept their 3 s marks.
 
-**A walk shuts wall switches out.** `quiescent on` stops DALI-2 devices, but 1k's
-couplers have no address and do not hear it. On 2026-12-31 a coupler held at dim-up
-through a `discover` moved its lamps only after a long while. A walk of 16 lamps keeps
-the bus for most of 49 s. The integration's own bursts are short. **Fix to weigh
-first:** a pause long enough for any priority, about 20 ms, before each query of a
-walk. For 1k's 16 lamps that is a few seconds more.
+A walk now yields before each request; see Part 1, *A coupler press during a walk*.
+The integration's own bursts are short and do not.
 
 Still missing:
 

@@ -75,6 +75,12 @@ typedef struct {
      * it before transmitting anything, rather than silently skipping the wait.
      */
     DaliDelayFn               delay_ms;
+    /*
+     * Optional. Told true when long work that can wait begins and false when it
+     * ends; between the two, the environment lets other senders have the bus
+     * before each request.
+     */
+    void                    (*yield)(bool on, void *ctx);
 } DaliTransport;
 
 /* True when the transport can at least send single frames. */

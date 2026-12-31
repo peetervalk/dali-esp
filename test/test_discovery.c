@@ -343,6 +343,47 @@ void setUp(void)
 
 void tearDown(void) {}
 
+/* A walk lets other senders go first, for as long as it runs and no longer. */
+static bool     s_yield_on;
+static uint32_t s_yield_calls;
+static uint32_t s_yield_tx_at_on;
+
+static void mock_yield(bool on, void *ctx)
+{
+    TEST_ASSERT_EQUAL_PTR(&s_bus, ctx);
+    TEST_ASSERT_TRUE(on != s_yield_on);
+    s_yield_on = on;
+    s_yield_calls++;
+    if (on) {
+        s_yield_tx_at_on = s_bus.tx_count;
+    }
+}
+
+void test_scan_yields_the_bus_while_it_walks(void)
+{
+    DaliDiscoveryInventory inventory;
+    uint8_t found = 0u;
+    s_yield_on = false;
+    s_yield_calls = 0u;
+    s_bus.present[5] = true;
+
+    DaliDiscoveryTransport t = transport();
+    t.yield = mock_yield;
+    TEST_ASSERT_EQUAL(DALI_OK,
+                      dali_discovery_scan(&inventory, &t, NULL, NULL, &found));
+    TEST_ASSERT_EQUAL_UINT32(2u, s_yield_calls);
+    TEST_ASSERT_FALSE(s_yield_on);
+    TEST_ASSERT_EQUAL_UINT32(0u, s_yield_tx_at_on);
+
+    /* A walk the bus ends must not leave it on. */
+    s_bus.bus_error_addr = 3;
+    s_bus.bus_error = DALI_ERR_BUS_STUCK;
+    TEST_ASSERT_NOT_EQUAL(DALI_OK,
+                          dali_discovery_scan(&inventory, &t, NULL, NULL, &found));
+    TEST_ASSERT_EQUAL_UINT32(4u, s_yield_calls);
+    TEST_ASSERT_FALSE(s_yield_on);
+}
+
 void test_scan_records_responders_and_callback(void)
 {
     DaliDiscoveryInventory inventory;
@@ -2530,6 +2571,7 @@ int main(void)
     RUN_TEST(test_scan_quiescence_is_refused_without_a_delay);
     RUN_TEST(test_scan_runs_and_still_releases_when_the_start_fails);
     RUN_TEST(test_scan_quiescence_reports_a_failed_release);
+    RUN_TEST(test_scan_yields_the_bus_while_it_walks);
     RUN_TEST(test_scan_records_responders_and_callback);
     RUN_TEST(test_scan_ignores_timeouts_and_malformed_slots);
     RUN_TEST(test_scan_aborts_on_bus_error);

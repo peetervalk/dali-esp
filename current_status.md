@@ -140,7 +140,13 @@ Protocol and state correctness come before broad new device support.
     counts each declined pass as `TX deferred (RX)`, so a frame held through a
     whole event can add several.
   - 9.6 ms after a reply is shorter than any DALI-2 device's wait, so a run of
-    queries back to back holds event sources off until it ends.
+    queries back to back holds other senders off until it ends.
+  - **A walk yields.** While `dali_discovery_scan_ex()` walks, each transaction or
+    sequence first waits until the bus has been quiet for 23.5 ms, longer than the
+    lowest DALI-2 priority may take, so a coupler or a sensor goes first. On a bus
+    that is never quiet it waits 100 ms at most. The steps of a sequence, the halves
+    of a send-twice pair and retries keep the spacing above. `commission`'s own
+    search does not yield.
   - This is spacing, not arbitration: no priority, no randomisation, no
     collision detection.
 - **The idle check before each frame** reads the RX ISR's stamp of the last
@@ -263,9 +269,8 @@ Protocol and state correctness come before broad new device support.
 - **Duration.** A walk costs about 0.34 s per empty address and 1.79 s per
   present gear, so walk length depends on what is on the bus. 2k, with 5 gear
   and one 4-instance control device, takes about 28.5 s. 1k, with 16 gear,
-  takes about 45 s, a figure from before the received-frame spacing. The
-  spacing holds each frame that follows a reply about 6.7 ms longer, which did
-  not lengthen the 2k walk measurably.
+  takes about 49 s. These are from before a walk yielded the bus, which adds up
+  to 14 ms to each request that follows a reply.
 
 ### Commissioning
 

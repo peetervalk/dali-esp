@@ -846,6 +846,12 @@ static void shell_discovery_delay_ms(uint32_t ms, void *ctx)
 #endif
 }
 
+static void shell_discovery_yield(bool on, void *ctx)
+{
+    (void)ctx;
+    dali_sched_set_yield(on);
+}
+
 /* Atomic-group half of the transport: shared protocol code that needs a DTR
  * setup and its consuming command to stay together gets that here too, not just
  * in the ESPHome scan task. */
@@ -876,6 +882,7 @@ const DaliTransport *dali_shell_device_transport(void)
         .ctx               = NULL,
         .transact_cleanup  = shell_discovery_cleanup_transact,
         .delay_ms          = shell_discovery_delay_ms,
+        .yield             = shell_discovery_yield,
     };
     return &transport;
 }

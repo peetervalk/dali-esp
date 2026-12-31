@@ -114,6 +114,8 @@ builders are in `dali_input_config`; common Part 103 queries are in
     from its last edge.
   - 13.5 ms after the stop condition of any other frame: about 15.1 ms from
     its last edge.
+  - During a walk, each request waits for 23.5 ms without an edge, so that every
+    other sender can go first, and for 100 ms at most.
 
   The scheduler arms the last two as RX observations arrive, and only ever
   extends the hold. `dali_phy_tx()` declines with `DALI_ERR_BUS_ACTIVE` while

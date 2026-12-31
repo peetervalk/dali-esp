@@ -119,6 +119,12 @@ static bool             s_have_last_tx_us;
 static uint32_t         s_tx_guard_started_us;
 static uint32_t         s_tx_guard_started_ms;
 static uint32_t         s_tx_guard_duration_us;
+/* dali_sched_set_yield(): written by any task, read by the scheduler's own. */
+static volatile bool    s_yield;
+static bool             s_yielding;          /* the request at hand is letting others go */
+static uint32_t         s_yield_started_us;
+static uint32_t         s_bus_activity_us;
+static bool             s_have_bus_activity;
 static uint32_t         s_send_twice_first_started_us;
 static uint32_t         s_send_twice_first_started_ms;
 
@@ -306,6 +312,37 @@ static void sched_arm_tx_gap(uint32_t frame_done_us, uint32_t gap_us)
     s_tx_guard_started_us = frame_done_us;
     s_tx_guard_started_ms = s_ops.get_tick_ms();
     s_tx_guard_duration_us = gap_us;
+}
+
+/* The last known edge on the bus, ours or anyone's. Keeps the younger one: a frame
+ * decoded late must not make the bus look quieter than it is. Ages are compared, not
+ * stamps, which stop comparing after 36 minutes without a frame. */
+static void sched_note_bus_activity(uint32_t us)
+{
+    const uint32_t now_us = sched_now_us();
+    if (!s_have_bus_activity || now_us - us < now_us - s_bus_activity_us) {
+        s_bus_activity_us = us;
+        s_have_bus_activity = true;
+    }
+}
+
+/* Is a request that is about to start still to let others go first? */
+static bool sched_yield_active(uint32_t now_us)
+{
+    const bool starting = !s_active_step_started && s_send_count == 0u &&
+                          (!s_active_is_sequence || s_active_sequence_step == 0u);
+    if (!s_yield || !starting) {
+        return false;
+    }
+    /* From the first time this request could have gone, not from each time the PHY
+     * declines it: a bus that is never quiet holds it once, not over and over. */
+    if (!s_yielding) {
+        s_yielding = true;
+        s_yield_started_us = now_us;
+    }
+    return s_have_bus_activity &&
+           now_us - s_bus_activity_us < DALI_YIELD_QUIET_US &&
+           now_us - s_yield_started_us < DALI_YIELD_MAX_US;
 }
 
 /*
@@ -932,6 +969,9 @@ DaliError dali_sched_init(const DaliSchedOps *ops)
     s_tx_guard_started_us = 0u;
     s_tx_guard_started_ms = 0u;
     s_tx_guard_duration_us = 0u;
+    s_yield = false;
+    s_yielding = false;
+    s_have_bus_activity = false;
     s_send_twice_first_started_us = 0u;
     s_send_twice_first_started_ms = 0u;
     s_reset_requested = false;
@@ -1015,6 +1055,7 @@ next:
                 s_active_is_sequence = false;
                 s_active_step_started = false;
             }
+            s_yielding = false;
             s_send_count = 0u;
             s_pair_intervened = false;
             s_pair_restarted = false;
@@ -1067,7 +1108,7 @@ next:
                 }
                 goto next;
             }
-            if (sched_tx_guard_active(now_us)) {
+            if (sched_tx_guard_active(now_us) || sched_yield_active(now_us)) {
                 return;
             }
 
@@ -1132,6 +1173,7 @@ next:
             }
             s_last_tx_us = frame_end_us;
             s_have_last_tx_us = true;
+            sched_note_bus_activity(frame_end_us);
             sched_trace(DALI_SCHED_TRACE_TX, &s_active.frame, frame_end_us);
             sched_arm_tx_gap(tx_return_us, DALI_FORWARD_INTERFRAME_US);
             s_send_count++;
@@ -1260,6 +1302,8 @@ void dali_sched_notify_rx_observation(
     }
 
     sched_note_pair_intervention(observation);
+    sched_note_bus_activity(observation->has_timestamps ? observation->last_edge_us
+                                                        : sched_now_us());
 
     if (observation->result != DALI_OK) {
         /* Undecodable activity keeps the standard's open edge: this is the
@@ -1574,6 +1618,11 @@ DaliError dali_sched_reset(void)
 DaliSchedState dali_sched_state(void)
 {
     return s_state;
+}
+
+void dali_sched_set_yield(bool on)
+{
+    s_yield = on;
 }
 
 bool dali_sched_is_quiescent(void)

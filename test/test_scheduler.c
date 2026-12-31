@@ -8,6 +8,7 @@
 
 #include "unity.h"
 #include "dali_scheduler.h"
+#include "dali_transport.h"
 #include <string.h>
 
 /* ---------------------------------------------------------------------------
@@ -3384,6 +3385,187 @@ void test_reply_holds_next_frame_for_reply_gap_from_its_last_edge(void)
     TEST_ASSERT_EQUAL_HEX32(0x0100u, g_mock_last_tx.data);
 }
 
+/* ---------------------------------------------------------------------------
+ * Yielding: work that can wait lets every other sender go first
+ *
+ * A walk's queries followed each reply after 9.6 ms, sooner than anyone else may
+ * start, so a wall switch pressed during one did nothing for a long while.
+ * --------------------------------------------------------------------------*/
+
+static void yield_deliver(uint32_t data, uint8_t bits, uint32_t last_edge_us)
+{
+    deliver_after(last_edge_us);
+    DaliPhyRxObservation seen = {
+        .result         = DALI_OK,
+        .frame          = { .data = data, .bit_length = bits },
+        .first_edge_us  = last_edge_us - (bits + 1u) * DALI_BIT_US,
+        .last_edge_us   = last_edge_us,
+        .edge_count     = 2u * bits,
+        .has_timestamps = true,
+    };
+    inject_phy_observation(&seen);
+}
+
+/* Send a query, answer it, and return the reply's last edge. */
+static uint32_t yield_query_answered(uint32_t tx_return_us)
+{
+    g_mock_time_us = tx_return_us;
+    g_mock_tick_ms = tx_return_us / 1000u;
+    DaliTransaction query = {
+        .frame       = { .data = 0x0B90u, .bit_length = 16u },
+        .needs_reply = true,
+        .on_complete = on_complete,
+    };
+    TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue(&query));
+    dali_sched_run();
+    advance_past_settle();
+    dali_sched_run();
+    TEST_ASSERT_EQUAL(DALI_SCHED_WAIT_REPLY, dali_sched_state());
+    const uint32_t reply_last_edge_us = tx_return_us + 7000u + 9u * DALI_BIT_US;
+    yield_deliver(0x42u, 8u, reply_last_edge_us);
+    dali_sched_run();
+    TEST_ASSERT_EQUAL(DALI_OK, g_cb_result);
+    return reply_last_edge_us;
+}
+
+static void yield_run_at(uint32_t us)
+{
+    g_mock_time_us = us;
+    g_mock_tick_ms = us / 1000u;
+    dali_sched_run();
+}
+
+static void yield_enqueue_command(void)
+{
+    DaliTransaction command = { .frame = { .data = 0x0100u, .bit_length = 16u } };
+    TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue(&command));
+}
+
+void test_yield_waits_out_every_priority_after_a_reply(void)
+{
+    /* Longer than any DALI-2 sender may wait, or the yield is for nothing. */
+    TEST_ASSERT_TRUE(DALI_YIELD_QUIET_US > DALI_AFTER_FOREIGN_FRAME_GAP_US);
+    TEST_ASSERT_TRUE(DALI_YIELD_QUIET_US > 21100u);
+
+    dali_sched_set_yield(true);
+    const uint32_t edge_us = yield_query_answered(50000u);
+    yield_enqueue_command();
+    yield_run_at(edge_us + DALI_AFTER_REPLY_GAP_US);
+    TEST_ASSERT_EQUAL(1, g_mock_tx_count);
+    yield_run_at(edge_us + DALI_YIELD_QUIET_US - 1u);
+    TEST_ASSERT_EQUAL(1, g_mock_tx_count);
+    yield_run_at(edge_us + DALI_YIELD_QUIET_US);
+    TEST_ASSERT_EQUAL(2, g_mock_tx_count);
+}
+
+void test_yield_off_again_goes_at_the_reply_gap(void)
+{
+    dali_sched_set_yield(true);
+    dali_sched_set_yield(false);
+    const uint32_t edge_us = yield_query_answered(50000u);
+    yield_enqueue_command();
+    yield_run_at(edge_us + DALI_AFTER_REPLY_GAP_US);
+    TEST_ASSERT_EQUAL(2, g_mock_tx_count);
+}
+
+void test_yield_starts_over_when_another_sender_takes_the_bus(void)
+{
+    dali_sched_set_yield(true);
+    const uint32_t edge_us = yield_query_answered(50000u);
+    yield_enqueue_command();
+    yield_run_at(edge_us + 12000u);
+
+    /* A coupler's UP to group 5. */
+    const uint32_t press_us = edge_us + 30000u;
+    yield_deliver(0x8B01u, 16u, press_us);
+    yield_run_at(edge_us + DALI_YIELD_QUIET_US + 10000u);
+    TEST_ASSERT_EQUAL(1, g_mock_tx_count);
+    yield_run_at(press_us + DALI_YIELD_QUIET_US - 1u);
+    TEST_ASSERT_EQUAL(1, g_mock_tx_count);
+    yield_run_at(press_us + DALI_YIELD_QUIET_US);
+    TEST_ASSERT_EQUAL(2, g_mock_tx_count);
+}
+
+void test_yield_ends_on_a_bus_that_is_never_quiet(void)
+{
+    TEST_ASSERT_TRUE(DALI_YIELD_MAX_US <
+                     DALI_TRANSPORT_SEQUENCE_QUEUE_BUDGET_MS * 1000u);
+
+    dali_sched_set_yield(true);
+    const uint32_t edge_us = yield_query_answered(50000u);
+    yield_enqueue_command();
+    const uint32_t started_us = edge_us + DALI_AFTER_REPLY_GAP_US;
+    yield_run_at(started_us);
+
+    /* Someone sends every 20 ms. The PHY declines once on the way, which must not
+     * start the limit over. */
+    uint32_t press_us = started_us;
+    while (press_us + 20000u < started_us + DALI_YIELD_MAX_US) {
+        press_us += 20000u;
+        yield_deliver(0x8B01u, 16u, press_us);
+        yield_run_at(press_us + DALI_AFTER_FOREIGN_FRAME_GAP_US);
+        TEST_ASSERT_EQUAL(1, g_mock_tx_count);
+    }
+    yield_deliver(0x8B01u, 16u, started_us + DALI_YIELD_MAX_US - 1000u);
+    g_mock_tx_result = DALI_ERR_BUS_ACTIVE;
+    yield_run_at(started_us + DALI_YIELD_MAX_US + DALI_AFTER_FOREIGN_FRAME_GAP_US);
+    TEST_ASSERT_EQUAL(2, g_mock_tx_count);
+    g_mock_tx_result = DALI_OK;
+    yield_deliver(0x8B01u, 16u, started_us + DALI_YIELD_MAX_US + 20000u);
+    yield_run_at(started_us + DALI_YIELD_MAX_US + 20000u +
+                 DALI_AFTER_FOREIGN_FRAME_GAP_US);
+    TEST_ASSERT_EQUAL(3, g_mock_tx_count);
+}
+
+void test_yield_leaves_the_steps_of_a_sequence_together(void)
+{
+    dali_sched_set_yield(true);
+    DaliSequence seq = {
+        .steps = {
+            { .frame = { .data = 0x0B90u, .bit_length = 16u }, .needs_reply = true },
+            { .frame = { .data = 0x0BA0u, .bit_length = 16u } },
+        },
+        .step_count = 2u,
+        .on_complete = on_sequence_complete,
+        .cb_ctx = &g_seq_marker,
+    };
+    g_mock_time_us = 50000u;
+    g_mock_tick_ms = 50u;
+    TEST_ASSERT_EQUAL(DALI_OK, dali_sched_enqueue_sequence(&seq));
+    dali_sched_run();
+    advance_past_settle();
+    dali_sched_run();
+    const uint32_t edge_us = 50000u + 7000u + 9u * DALI_BIT_US;
+    yield_deliver(0x42u, 8u, edge_us);
+    dali_sched_run();
+    yield_run_at(edge_us + DALI_AFTER_REPLY_GAP_US);
+    TEST_ASSERT_EQUAL(2, g_mock_tx_count);
+}
+
+void test_yield_still_works_after_an_hour_without_a_frame(void)
+{
+    const uint32_t quiet_us[] = { 40u * 60u * 1000000u, 60u * 60u * 1000000u };
+    dali_sched_set_yield(true);
+    uint32_t at_us = 50000u;
+    for (unsigned i = 0u; i < 2u; i++) {
+        const uint32_t edge_us = yield_query_answered(at_us);
+        const int sent = g_mock_tx_count;
+        yield_enqueue_command();
+        yield_run_at(edge_us + DALI_YIELD_QUIET_US - 1u);
+        TEST_ASSERT_EQUAL(sent, g_mock_tx_count);
+        yield_run_at(edge_us + DALI_YIELD_QUIET_US);
+        TEST_ASSERT_EQUAL(sent + 1, g_mock_tx_count);
+        advance_past_settle();
+        dali_sched_run();
+        at_us = g_mock_time_us + quiet_us[i];
+    }
+    const uint32_t edge_us = yield_query_answered(at_us);
+    const int sent = g_mock_tx_count;
+    yield_enqueue_command();
+    yield_run_at(edge_us + DALI_YIELD_QUIET_US - 1u);
+    TEST_ASSERT_EQUAL(sent, g_mock_tx_count);
+}
+
 void test_event_holds_next_frame_for_multi_master_gap(void)
 {
     TEST_ASSERT_EQUAL(DALI_OK,
@@ -3827,6 +4009,12 @@ int main(void)
     RUN_TEST(test_multiple_transactions_in_order);
     RUN_TEST(test_quiescent_reports_active_queued_and_drained_work);
     RUN_TEST(test_reply_holds_next_frame_for_reply_gap_from_its_last_edge);
+    RUN_TEST(test_yield_waits_out_every_priority_after_a_reply);
+    RUN_TEST(test_yield_off_again_goes_at_the_reply_gap);
+    RUN_TEST(test_yield_starts_over_when_another_sender_takes_the_bus);
+    RUN_TEST(test_yield_ends_on_a_bus_that_is_never_quiet);
+    RUN_TEST(test_yield_leaves_the_steps_of_a_sequence_together);
+    RUN_TEST(test_yield_still_works_after_an_hour_without_a_frame);
     RUN_TEST(test_event_holds_next_frame_for_multi_master_gap);
     RUN_TEST(test_undecodable_activity_outside_a_window_holds_for_multi_master_gap);
     RUN_TEST(test_received_frame_never_shortens_the_armed_guard);

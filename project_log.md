@@ -36,6 +36,28 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-31 (a walk that yields the bus)
+
+`dali_sched_set_yield()`, turned on and off by `dali_discovery_scan_ex()` through a new
+optional member of `DaliTransport`.
+
+- **Host suites: 37/37,** 1,139 cases, seven of them new. Built with Clang (Zig
+  0.17.1).
+- **Eight breaks of the new code each failed a suite,** among them: the limit started
+  over at each declined pass, the steps of a sequence held too, and the bus's last edge
+  compared by stamp and not by age. The last would have ended the yield after 36 quiet
+  minutes.
+- **By calculation,** 1k's walk gets about 5 s longer: 354 requests that follow a reply,
+  14 ms each.
+
+- **Builds,** with all three changes of that day in: 1k's YAML on ESPHome 2026.12.3,
+  `dali_test.yaml` on 2026.12.1 and 2026.9.0, `dali_test_locked.yaml`, and the native
+  firmware on ESP-IDF 6.1.1.
+- **The web shell in QEMU,** the same: refused clients were told 1013, 4001 and 1003 as
+  before, 20 times of 20; 80 scripted reloads and 23 Edge sessions all connected.
+
+Not covered: a bus.
+
 ### Verified locally on 2026-12-31 (RX by MCPWM capture again, the level from the pin)
 
 `9d1c241` brought back, with one difference: the capture callback reads the pin for the

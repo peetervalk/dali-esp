@@ -107,6 +107,11 @@ Two things an upgrade can meet:
 
 ### Fixed
 
+- **A wall switch did next to nothing during a `discover`.** Couplers wait for a quiet
+  bus, and a walk asked its next question sooner than any of them may start. Each
+  request of a walk now waits until the bus has been quiet for 23.5 ms, for 100 ms at
+  most. A walk takes longer for it: about 5 s of 49 on 1k, by calculation.
+  **Host-tested.** **Unverified** on a bus.
 - **A frame that arrived while the flash was being written could be lost or
   garbled.** ESPHome writes its flash whenever a light's state, the group map, a
   backup, a rule or a light list is saved. A lost reply was asked for again; a wall

@@ -327,6 +327,15 @@ DaliError dali_sched_reset(void);
 DaliSchedState dali_sched_state(void);
 
 /*
+ * While on, every transaction and sequence waits, before its first frame, until the
+ * bus has been quiet for DALI_YIELD_QUIET_US, so that another sender can go first.
+ * For long work that can wait, such as a walk. The steps of a sequence, the halves
+ * of a send-twice pair and retries keep their usual spacing. A reset leaves it as it
+ * is: whoever turns it on turns it off. Callable from any task.
+ */
+void dali_sched_set_yield(bool on);
+
+/*
  * True only when no transaction is active or queued and no reset barrier is
  * pending. Intended for an exclusive workflow to wait until previously
  * admitted work has drained before it starts enqueueing.

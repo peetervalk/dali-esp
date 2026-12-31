@@ -127,6 +127,25 @@
 #define DALI_AFTER_FOREIGN_FRAME_GAP_US \
     (DALI_RX_STOP_CONDITION_AFTER_LAST_EDGE_US + DALI_MULTI_MASTER_SETTLE_MIN_US)
 /*
+ * How long the bus must have been quiet before work that can wait starts its next
+ * request: long enough for any other sender that wants the bus to have taken it.
+ *
+ * The gap after a reply above is shorter than any other sender's wait, so requests
+ * back to back keep everyone else out. A walk does that for most of a minute, and
+ * couplers without an address do not hear the quiescent mode that stops DALI-2
+ * devices. 21.1 ms is where the range of the lowest DALI-2 priority, 5, ends; the
+ * bit period on top is for its first edge to be seen.
+ *
+ * A bus that never falls quiet must not stop the work for good, nor outlast a
+ * blocking transport's wait (DALI_TRANSPORT_SEQUENCE_QUEUE_BUDGET_MS), so a request
+ * yields for DALI_YIELD_MAX_US at most. The ordinary spacing holds in any case.
+ */
+#define DALI_MULTI_MASTER_SETTLE_MAX_US           21100u
+#define DALI_YIELD_QUIET_US \
+    (DALI_RX_STOP_CONDITION_AFTER_LAST_EDGE_US + DALI_MULTI_MASTER_SETTLE_MAX_US + \
+     DALI_BIT_US)
+#define DALI_YIELD_MAX_US                         100000u
+/*
  * Hold-off before retransmitting a frame whose reply window expired.
  *
  * The ordinary forward-interframe guard is armed when the frame is sent, so it
