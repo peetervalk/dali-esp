@@ -1615,15 +1615,6 @@ void DaliComponent::setup()
     ESP_LOGI(TAG, "DALI initialized (TX GPIO%d, RX GPIO%d)", tx_pin_, rx_pin_);
 }
 
-/* Printed at boot, and again whenever a log viewer connects. */
-void DaliComponent::dump_config()
-{
-    ESP_LOGCONFIG(TAG, "DALI:");
-    ESP_LOGCONFIG(TAG, "  TX pin: GPIO%u, RX pin: GPIO%u", (unsigned)tx_pin_, (unsigned)rx_pin_);
-    ESP_LOGCONFIG(TAG, "  Receives during flash writes: %s",
-                  dali_phy_rx_survives_flash_write() ? "yes" : "no");
-}
-
 void DaliComponent::loop()
 {
     /* ── Bus state from snooping / query replies ── */

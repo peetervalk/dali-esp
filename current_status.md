@@ -587,14 +587,9 @@ Protocol and state correctness come before broad new device support.
     named as TX is refused.
   - No pin number is hardcoded.
   - A failure to create the DALI task fails the component.
-- **sdkconfig.** The component sets `CONFIG_GPTIMER_ISR_CACHE_SAFE`,
-  `CONFIG_GPIO_CTRL_FUNC_IN_IRAM` and `CONFIG_MCPWM_ISR_CACHE_SAFE`, as the native
-  `sdkconfig.defaults` does, so the TX bit clock and the RX edge interrupt keep
-  running through flash writes.
-- **RX edges** come from an MCPWM capture channel, group 0, both edges. The time of
-  an edge is taken in the interrupt. A chip without MCPWM uses the shared GPIO
-  interrupt instead, and so does one whose capture timer is taken. The config dump
-  says which: `Receives during flash writes: yes` or `no`.
+- **sdkconfig.** The component sets `CONFIG_GPTIMER_ISR_CACHE_SAFE` and
+  `CONFIG_GPIO_CTRL_FUNC_IN_IRAM`, as the native `sdkconfig.defaults` does, so
+  the TX bit clock keeps running through flash writes.
 
 ## Known Limitations
 
@@ -609,8 +604,9 @@ Facts about the code as it stands. Each has its fix, decision or measurement in
   randomisation within the range, no backoff. Direct-control couplers transmit
   too, so simultaneous traffic remains a risk. *Priority, collisions and the
   send-twice pair*.
-- **An ESP32-S2, C3 or C2 can lose a frame that arrives during a flash write**
-  (light state, the group map, a backup). *RX on a chip without MCPWM*.
+- **The RX edge interrupt is not IRAM-safe.** A frame that arrives during an
+  NVS commit (light state, the group map, a backup) can be lost or garbled.
+  *The RX edge interrupt is not IRAM-safe*.
 
 **Scheduling and scans**
 
@@ -680,9 +676,9 @@ Facts about the code as it stands. Each has its fix, decision or measurement in
 
 **ESPHome internals**
 
-- **On an ESP32-S2, C3 or C2 the DALI PHY can disable ESPHome pin interrupts that
-  attach after it.** The workaround is `use_interrupt: false` on a `gpio` binary
-  sensor. *RX on a chip without MCPWM*.
+- **The DALI PHY can disable ESPHome pin interrupts that attach after it.** The
+  workaround is `use_interrupt: false` on a `gpio` binary sensor. *The DALI PHY
+  can break every other GPIO interrupt*.
 
 **Web shell**
 

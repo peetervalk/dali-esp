@@ -36,6 +36,100 @@ supersedes.
 
 # Verification history
 
+### Verified on 2026-12-31 on 1k (back on the GPIO interrupt)
+
+By the operator's account `ref: 73b06e8`, cleaned and rebuilt on ESPHome 2026.12.3, the
+version `9d1c241` had failed on. Up at 12:59:13. The tests ran from a PC over the
+locked web shell, with the operator's go-ahead and key.
+
+- **Three `discover` walks listed all 16 lamps,** each `LED`, `v2.0`, with its group and
+  no note. 49.0 s each.
+- **`stats` over the three:** `Malformed frames`, `Reply RX activity`, `RX ignored`,
+  `undecodable`, `RX glitch drop`, `RX settle drop` and `ISR overruns` all stayed 0.
+  Each walk added 112 `TX retries` and 224 `Reply timeouts`, which is the 48 empty gear
+  addresses and the 64 device ones.
+- **40 page loads in Edge, no panic.** 20 without the key, 10 s apart, and 20 that
+  logged in, 7 s apart. The counters ran on through them, so 1k did not restart. A few
+  pings went unanswered; Home Assistant's sensors did not miss a sample.
+- **Our own frames chatter.** `RX TX echo drop` grew by about 51 a frame, where a 16-bit
+  frame has at most 34 edges and a 24-bit one 50. Nothing of the kind shows in replies.
+- At its start the four lights that were on came up right.
+- **`9d1c241` comes out of `dev` with this entry.** The code there is `73b06e8` again,
+  byte for byte. The gap that change was to close, a frame lost during a flash write, is
+  open again.
+
+### Observed 2026-12-31 on 1k (replies misheard with the capture interrupt, `9d1c241`)
+
+A `discover` and the read-back after it, from the operator, on the build that had
+panicked that morning (the entry below). ESPHome 2026.12.3, `Receives during flash
+writes: yes`. **The MCPWM receive path loses replies on real hardware.**
+
+- **`discover` listed 12 of 1k's 16 lamps.** a7, a9, a10 and a12 `answered
+  undecodably`, and a14 was called contested. Five of the 12 had no device type, and
+  a11 no version. It ignored 91 other RX observations.
+- **None of those lamps shares an address.** Walks of 1k on the GPIO interrupt list
+  all 16. The `address aN clear` the walk suggests would have taken good addresses
+  away.
+- **Five of the seven lights failed some part of the read-back** that followed: the
+  device-type enumeration stopped short on a4, a13 and a1 and was undecodable on a15,
+  the level profile was malformed on a1 and undecodable on a2, and g3's level was
+  undecodable on a13.
+- **Home Assistant was told a wrong state.** After the panic's restart 1k reported g6
+  off at 11:44:46. It was on, before and after, and the entity stayed wrong until the
+  walk's read-back at 11:51:10. A light that cannot be read at a start shows as off, so
+  only lights that are on say anything here: on this build 7 of 8 came up right, over
+  two starts, and on the builds before it 9 of 9, over three.
+- **Not a stale build.** A clean build of `9d1c241` on ESPHome 2026.12.3 puts all 17
+  addresses of the panic exactly where 1k had them.
+- **Why is not known.** One difference is a suspect: the GPIO interrupt reads the pin
+  for the level after an edge, and the capture callback takes the direction of the
+  last edge captured. An edge that chatters could leave that wrong, and the decoder
+  then drops it as a repeat.
+
+### Observed 2026-12-31 on 1k (a panic after a page load, on `9d1c241`; cause not found)
+
+The operator's log and 1k's sensors in Home Assistant. The first panic on either
+node since the recorder's history begins, 2026-12-21.
+
+- **When.** `9d1c241` came up at 11:40:06. `Served the shell page` is the last line
+  before the panic, at 11:44:36.05, and 1k was back at 11:44:46.04. An OTA restart
+  takes about 6 s, so it died within about 4 s of the page. No session had opened.
+  A browser at the same address opened one at 11:45:14 without trouble.
+- **What.** An assertion in `tlsf_free()`, `block already marked as free`, under
+  `close()` on a TCP socket. Innermost first: `tlsf_free`, `heap_caps_free`, `free`,
+  `mem_free`, `memp_free`, `tcp_free`, `tcp_close_shutdown`, `tcp_close_ext`,
+  `lwip_netconn_do_close_internal`, `lwip_netconn_do_delconn`. The crash record ends
+  there, so whose socket it was is not known. The page's is the likely one.
+- **How the trace was read.** Against builds of the same commit with the node's YAML.
+  On the node's own ESPHome, 2026.12.3, all 17 addresses fall on the calls above. The
+  compiler merged three branches of `tcp_close_shutdown()` into one `tcp_free()` call,
+  so the line number `addr2line` gives there says nothing.
+- **What it means.** The connection's memory had been freed already, or its heap
+  header was overwritten. The trace does not say which, or by whom.
+
+Not reproduced in QEMU (Espressif 9.2.2, 20260417), on emulated Ethernet, on ESPHome
+2026.12.1, where 1k ran 2026.12.3. **QEMU has no MCPWM registers,** so these builds received by the GPIO
+interrupt, not by the capture interrupt 1k was running.
+
+- 200 scripted reloads, and 15 sessions in Edge with the key typed in, on the
+  ordinary heap. A 16th Edge attempt, the first, got no session; why is not known.
+- With `CONFIG_HEAP_POISONING_COMPREHENSIVE` and the whole heap checked every 2 s: 12
+  Edge sessions; 164 runs of connections that ended badly (reset mid-page, never closed, idle,
+  pushed out with data unread); 65 more, and 7 Edge sessions, with two log clients
+  connected and the cores running in parallel; and 59 more while each direction lost
+  12% of its packets. No corruption and no panic.
+
+Read from source on the way, and not the cause here:
+
+- **lwIP frees a connection in `TIME_WAIT` without telling its socket.**
+  `tcp_abandon()` does it to make room for a 17th, and `tcp_slowtmr()` after 120 s. A
+  later `close()` on the first kind takes the `CLOSED` branch and frees it again, which
+  would leave this same trace. `web_linger()` is what leaves a socket open in that
+  state. 1k's free heap was level at 87,160 B before the page load, where each such
+  connection holds about 170 B, so there were none to push it out.
+- **The capture interrupt touches no heap.** The driver reads two registers and calls
+  the PHY, which stores to a static array.
+
 ### Verified locally on 2026-12-31 (RX edges by MCPWM capture, on top of `73b06e8`)
 
 The fix for *P0 — The RX edge interrupt is not IRAM-safe*, as designed in Part 3 of

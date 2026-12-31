@@ -6,32 +6,10 @@
 #include "esp_log.h"
 #include "driver/gpio.h"
 #include "driver/gptimer.h"
-#include "sdkconfig.h"
-#include "soc/soc_caps.h"
 #include "esp_timer.h"
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-/*
- * Where RX edges come from.
- *
- * An MCPWM capture channel, on a chip that has one. Its interrupt belongs to
- * that peripheral, so it can be made cache-safe by itself and keeps running
- * while the flash is written. Without the option it would be masked then, and
- * no better than the GPIO interrupt.
- *
- * Otherwise the GPIO ISR service, which every GPIO interrupt in the firmware
- * shares and which is therefore masked during a flash write.
- */
-#if SOC_MCPWM_SUPPORTED && CONFIG_MCPWM_ISR_CACHE_SAFE
-#define DALI_PHY_HAS_CAPTURE 1
-#include "driver/mcpwm_cap.h"
-#else
-#define DALI_PHY_HAS_CAPTURE 0
-#if SOC_MCPWM_SUPPORTED
-#warning "CONFIG_MCPWM_ISR_CACHE_SAFE is off: DALI frames that arrive during a flash write will be lost"
-#endif
-#endif
 #else
 #define IRAM_ATTR
 /* Stub out ESP-IDF logging for host builds */
@@ -147,15 +125,6 @@ static uint8_t s_rx_gpio;
 #ifndef DALI_HOST_BUILD
 static gptimer_handle_t s_gptimer;
 
-/* Set while dali_phy_reset() clears what the RX ISR writes. */
-static volatile uint8_t s_rx_paused;
-/* Which of the two sources above dali_phy_init() ended up with. */
-static bool             s_rx_by_capture;
-#if DALI_PHY_HAS_CAPTURE
-static mcpwm_cap_timer_handle_t   s_rx_cap_timer;
-static mcpwm_cap_channel_handle_t s_rx_cap_channel;
-#endif
-
 /*
  * MikroE DALI 2 Click optocoupler polarity:
  *   - TX GPIO high turns the transmit optocoupler on and drives the DALI bus low.
@@ -207,9 +176,8 @@ static portMUX_TYPE s_rx_debug_mux = portMUX_INITIALIZER_UNLOCKED;
  *          stamp too old to compare: the 32-bit clock wraps, so after about
  *          35 quiet minutes the age reads as negative.
  *
- * A flash write is no hole here. A capture interrupt runs through it. A GPIO
- * one is masked, but stays pending, and fires with a fresh stamp before the
- * task can ask.
+ * Edges lost while the flash cache is off are no hole here. The interrupt
+ * stays pending, and fires with a fresh stamp before the task can ask.
  */
 typedef enum {
     PHY_IDLE_UNKNOWN = 0,
@@ -684,20 +652,15 @@ static bool IRAM_ATTR dali_phy_tx_isr(gptimer_handle_t timer,
 }
 
 /* ---------------------------------------------------------------------------
- * RX edge, from either ISR below: stamp it, and put it in the ring buffer.
- *
- * Runs with the flash cache off, so everything it reaches has to be in IRAM or
- * DRAM. level is the logical bus level after the edge.
+ * RX GPIO ISR — captures edge timestamps into ring buffer
  * --------------------------------------------------------------------------*/
-static void IRAM_ATTR rx_edge_from_isr(uint32_t level)
+static void IRAM_ATTR dali_phy_rx_isr(void *arg)
 {
+    (void)arg;
+
     /* Quantize the timestamp to 2 us so its low bit can carry the level. */
     int64_t  ts_raw   = esp_timer_get_time();
     uint32_t ts_us    = (uint32_t)ts_raw & RX_TS_VALUE_MASK;
-
-    if (s_rx_paused) {
-        return;
-    }
 
     if (tx_rx_suppression_active()) {
         g_dali_stats.rx_self_echo_suppressed++;
@@ -709,6 +672,7 @@ static void IRAM_ATTR rx_edge_from_isr(uint32_t level)
         return;
     }
 
+    uint32_t level    = (uint32_t)rx_bus_level_from_pin();
     uint32_t entry    = ts_us | (level & 0x01u);
 
     s_rx_last_isr_edge_us = ts_us;
@@ -722,143 +686,6 @@ static void IRAM_ATTR rx_edge_from_isr(uint32_t level)
         __asm__ __volatile__("" ::: "memory");
         s_rx_ring_overflow_generation++;
     }
-}
-
-static void IRAM_ATTR dali_phy_rx_isr(void *arg)
-{
-    (void)arg;
-    rx_edge_from_isr((uint32_t)rx_bus_level_from_pin());
-}
-
-#if DALI_PHY_HAS_CAPTURE
-static bool IRAM_ATTR dali_phy_rx_capture_cb(mcpwm_cap_channel_handle_t channel,
-                                             const mcpwm_capture_event_data_t *edata,
-                                             void *user_ctx)
-{
-    (void)channel;
-    (void)user_ctx;
-    /* The receive optocoupler inverts: a falling pin is the bus going high.
-     * edata->cap_value is a finer time than the one taken above, but on a clock
-     * of its own. Every window downstream compares esp_timer microseconds. */
-    rx_edge_from_isr(edata->cap_edge == MCPWM_CAP_EDGE_NEG ? 1u : 0u);
-    return false;
-}
-
-static void rx_capture_stop(void)
-{
-    /* A step that was never reached is refused by the driver, harmlessly. */
-    if (s_rx_cap_channel != NULL) {
-        (void)mcpwm_capture_channel_disable(s_rx_cap_channel);
-        (void)mcpwm_del_capture_channel(s_rx_cap_channel);
-        s_rx_cap_channel = NULL;
-    }
-    if (s_rx_cap_timer != NULL) {
-        (void)mcpwm_capture_timer_stop(s_rx_cap_timer);
-        (void)mcpwm_capture_timer_disable(s_rx_cap_timer);
-        (void)mcpwm_del_capture_timer(s_rx_cap_timer);
-        s_rx_cap_timer = NULL;
-    }
-}
-
-/* Capture both edges of a pin that is already an input. Leaves nothing behind
- * when it fails. */
-static esp_err_t rx_capture_start(uint8_t rx_gpio)
-{
-    const mcpwm_capture_timer_config_t timer_cfg = {
-        .group_id = 0,
-        .clk_src  = MCPWM_CAPTURE_CLK_SRC_DEFAULT,
-    };
-    const mcpwm_capture_channel_config_t channel_cfg = {
-        .gpio_num       = rx_gpio,
-        .prescale       = 1u,
-        .flags.pos_edge = true,
-        .flags.neg_edge = true,
-    };
-    const mcpwm_capture_event_callbacks_t cbs = {
-        .on_cap = dali_phy_rx_capture_cb,
-    };
-
-    esp_err_t ret = mcpwm_new_capture_timer(&timer_cfg, &s_rx_cap_timer);
-    if (ret == ESP_OK) {
-        ret = mcpwm_new_capture_channel(s_rx_cap_timer, &channel_cfg, &s_rx_cap_channel);
-    }
-    if (ret == ESP_OK) {
-        ret = mcpwm_capture_channel_register_event_callbacks(s_rx_cap_channel, &cbs, NULL);
-    }
-    if (ret == ESP_OK) {
-        ret = mcpwm_capture_channel_enable(s_rx_cap_channel);
-    }
-    if (ret == ESP_OK) {
-        ret = mcpwm_capture_timer_enable(s_rx_cap_timer);
-    }
-    if (ret == ESP_OK) {
-        ret = mcpwm_capture_timer_start(s_rx_cap_timer);
-    }
-    if (ret != ESP_OK) {
-        rx_capture_stop();
-    }
-    return ret;
-}
-#endif /* DALI_PHY_HAS_CAPTURE */
-
-/* Edges of the RX pin by the shared GPIO ISR service. */
-static esp_err_t rx_gpio_isr_start(uint8_t rx_gpio)
-{
-    /*
-     * ESP_ERR_INVALID_STATE means another component already installed it.
-     *
-     * Deliberately not ESP_INTR_FLAG_IRAM. The service is shared: every
-     * handler on it would then have to be IRAM-safe, which this code cannot
-     * promise for other components' handlers, and the first installer's flags
-     * win anyway. So this interrupt is masked while the flash cache is off. A
-     * reply lost that way is retried by the scheduler; another master's command
-     * is not repeated, and is lost.
-     */
-    esp_err_t ret = gpio_install_isr_service(0);
-    if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
-        return ret;
-    }
-    ret = gpio_isr_handler_add(rx_gpio, dali_phy_rx_isr, NULL);
-    if (ret != ESP_OK) {
-        return ret;
-    }
-    ret = gpio_set_intr_type(rx_gpio, GPIO_INTR_ANYEDGE);
-    if (ret == ESP_OK) {
-        ret = gpio_intr_enable(rx_gpio);
-    }
-    if (ret != ESP_OK) {
-        gpio_isr_handler_remove(rx_gpio);
-    }
-    return ret;
-}
-
-static esp_err_t rx_edges_start(uint8_t rx_gpio)
-{
-    s_rx_by_capture = false;
-#if DALI_PHY_HAS_CAPTURE
-    esp_err_t ret = rx_capture_start(rx_gpio);
-    if (ret == ESP_OK) {
-        s_rx_by_capture = true;
-        return ESP_OK;
-    }
-    /* Something else has the capture timer. Receiving with gaps beats not
-     * receiving. */
-    ESP_LOGW(TAG, "RX capture unavailable (%d); frames that arrive during a "
-                  "flash write will be lost", ret);
-#endif
-    return rx_gpio_isr_start(rx_gpio);
-}
-
-static void rx_edges_stop(uint8_t rx_gpio)
-{
-#if DALI_PHY_HAS_CAPTURE
-    if (s_rx_by_capture) {
-        rx_capture_stop();
-        s_rx_by_capture = false;
-        return;
-    }
-#endif
-    gpio_isr_handler_remove(rx_gpio);
 }
 #endif /* !DALI_HOST_BUILD */
 
@@ -934,13 +761,13 @@ DaliError dali_phy_init(uint8_t tx_gpio, uint8_t rx_gpio)
         return DALI_ERR_INVALID;
     }
 
-    /* Configure RX GPIO: input. rx_edges_start() adds the interrupt. */
+    /* Configure RX GPIO: input, interrupt on both edges */
     gpio_config_t rx_cfg = {
         .pin_bit_mask = (1ULL << rx_gpio),
         .mode         = GPIO_MODE_INPUT,
         .pull_up_en   = GPIO_PULLUP_DISABLE,
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type    = GPIO_INTR_DISABLE,
+        .intr_type    = GPIO_INTR_ANYEDGE,
     };
     ret = gpio_config(&rx_cfg);
     if (ret != ESP_OK) {
@@ -948,10 +775,25 @@ DaliError dali_phy_init(uint8_t tx_gpio, uint8_t rx_gpio)
         return DALI_ERR_INVALID;
     }
 
-    s_rx_paused = 0u;
-    ret = rx_edges_start(rx_gpio);
+    /*
+     * ESP_ERR_INVALID_STATE means another component already installed it.
+     *
+     * Deliberately not ESP_INTR_FLAG_IRAM. The service is shared: every
+     * handler on it would then have to be IRAM-safe, which this code cannot
+     * promise for other components' handlers, and the first installer's flags
+     * win anyway. So the RX edge interrupt is masked while the flash cache is
+     * off; an edge lost that way costs one reply, which the scheduler retries.
+     * The TX bit clock, whose stall would corrupt a frame on the wire, is the
+     * GPTIMER interrupt and is made cache-safe through sdkconfig instead.
+     */
+    ret = gpio_install_isr_service(0);
+    if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
+        ESP_LOGE(TAG, "gpio_install_isr_service failed: %d", ret);
+        return DALI_ERR_INVALID;
+    }
+    ret = gpio_isr_handler_add(rx_gpio, dali_phy_rx_isr, NULL);
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "RX interrupt on GPIO%d failed: %d", rx_gpio, ret);
+        ESP_LOGE(TAG, "gpio_isr_handler_add(RX GPIO%d) failed: %d", rx_gpio, ret);
         return DALI_ERR_INVALID;
     }
 
@@ -964,7 +806,7 @@ DaliError dali_phy_init(uint8_t tx_gpio, uint8_t rx_gpio)
     ret = gptimer_new_timer(&timer_cfg, &s_gptimer);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "gptimer_new_timer failed: %d", ret);
-        rx_edges_stop(rx_gpio);
+        gpio_isr_handler_remove(rx_gpio);
         return DALI_ERR_INVALID;
     }
 
@@ -987,12 +829,11 @@ DaliError dali_phy_init(uint8_t tx_gpio, uint8_t rx_gpio)
         ESP_LOGE(TAG, "GPTIMER setup failed: %d", ret);
         gptimer_del_timer(s_gptimer);
         s_gptimer = NULL;
-        rx_edges_stop(rx_gpio);
+        gpio_isr_handler_remove(rx_gpio);
         return DALI_ERR_INVALID;
     }
 
-    ESP_LOGI(TAG, "PHY init OK: TX GPIO%d, RX GPIO%d by %s", tx_gpio, rx_gpio,
-             s_rx_by_capture ? "capture" : "GPIO interrupt");
+    ESP_LOGI(TAG, "PHY init OK: TX GPIO%d, RX GPIO%d", tx_gpio, rx_gpio);
 #endif /* !DALI_HOST_BUILD */
 
     return DALI_OK;
@@ -1230,8 +1071,7 @@ DaliError dali_phy_reset(void)
     gptimer_stop(s_gptimer);
     gpio_set_level(s_tx_gpio, tx_pin_level_for_bus_level(1u));
     /* Stop producers before clearing the overflow generation and edge ring. */
-    s_rx_paused = 1u;
-    __asm__ __volatile__("" ::: "memory");
+    gpio_intr_disable(s_rx_gpio);
 #endif
     s_tx_state           = DALI_PHY_TX_IDLE;
     s_tx_half_bit_idx    = 0u;
@@ -1260,21 +1100,11 @@ DaliError dali_phy_reset(void)
     s_rx_first_edge_ts_us = 0u;
     s_rx_last_edge_ts_us  = 0u;
 #ifndef DALI_HOST_BUILD
-    __asm__ __volatile__("" ::: "memory");
-    s_rx_paused = 0u;
+    gpio_intr_enable(s_rx_gpio);
 #endif
     rx_debug_clear();
     ESP_LOGD(TAG, "PHY reset");
     return DALI_OK;
-}
-
-bool dali_phy_rx_survives_flash_write(void)
-{
-#ifndef DALI_HOST_BUILD
-    return s_rx_by_capture;
-#else
-    return false;
-#endif
 }
 
 DaliError dali_phy_read_rx_level(uint8_t *level_out)

@@ -38,7 +38,6 @@ idf_component_register(
         driver
         esp_driver_gpio
         esp_driver_gptimer
-        esp_driver_mcpwm
         esp_timer
         freertos
 )

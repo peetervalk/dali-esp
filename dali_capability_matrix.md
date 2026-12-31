@@ -270,7 +270,6 @@ read back on a bus: SET EVENT SCHEME, on two Steinel instances on 2k on
 |---|---|---|---|---|---|
 | Spacing from received frames: 22 Te after a reply, 13.5 ms after the stop condition of anything else | scheduler, `DALI_AFTER_*_GAP_US` | every verb | yes | yes (2k, 2026-11-12, from `capture` timestamps: at least 10.7 ms after 195 replies and 16.2 ms after 3 events; not yet with a logic analyzer) | yes |
 | TX declined while another master's frame is unreported | `dali_phy_tx` → `DALI_ERR_BUS_ACTIVE` | `stats` (`TX deferred (RX)`, which counts declined passes) | yes | partial (2k, 2026-11-12: the counter rises with event traffic and the gaps after events hold; no single decline was matched to a frame) | yes |
-| Receiving while the flash is written | `dali_phy.c`, MCPWM capture; `dali_phy_rx_survives_flash_write` | every verb | no (hardware) | no | yes, but not on an S2, C3 or C2 |
 | Pre-TX idle check from the RX edge stamp | `dali_phy_tx` | every verb | yes | partial (2k, 2026-11-12: `Bus idle fails` 0 through event traffic; the stuck-bus path needs a bench) | yes |
 | Send-twice pair sent again when another frame splits it | scheduler `send_twice` | `raw2`, every send-twice verb | yes | no (no device on site can split a pair; needs a bench) | yes |
 | Priority, randomisation, collision detection | none | n/a | no | no | no |
