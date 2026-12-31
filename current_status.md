@@ -266,11 +266,11 @@ Protocol and state correctness come before broad new device support.
   that fails prints a line naming `quiescent off all` as the fix.
 - **The event note.** A walk names the events that arrived during it as
   expected traffic on a bus with sensors, not as a timing fault.
-- **Duration.** A walk costs about 0.34 s per empty address and 1.79 s per
-  present gear, so walk length depends on what is on the bus. 2k, with 5 gear
-  and one 4-instance control device, takes about 28.5 s. 1k, with 16 gear,
-  takes about 49 s. These are from before a walk yielded the bus, which adds up
-  to 14 ms to each request that follows a reply.
+- **Duration.** Walk length depends on what is on the bus: on 1k an empty
+  address costs about 0.22 s and a gear 2.8 s. 1k, with 16 gear, takes about
+  55.5 s. 2k, with 5 gear and one 4-instance control device, took about 28.5 s
+  before a walk yielded the bus, which adds up to 14 ms to each request that
+  follows a reply.
 
 ### Commissioning
 

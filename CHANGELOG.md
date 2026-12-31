@@ -110,8 +110,8 @@ Two things an upgrade can meet:
 - **A wall switch did next to nothing during a `discover`.** Couplers wait for a quiet
   bus, and a walk asked its next question sooner than any of them may start. Each
   request of a walk now waits until the bus has been quiet for 23.5 ms, for 100 ms at
-  most. A walk takes longer for it: about 5 s of 49 on 1k, by calculation.
-  **Host-tested.** **Unverified** on a bus.
+  most. A walk takes longer for it: 55.5 s and not 49 on 1k.
+  **Hardware-verified** on 1k, with 25 coupler commands during one walk.
 - **A frame that arrived while the flash was being written could be lost or
   garbled.** ESPHome writes its flash whenever a light's state, the group map, a
   backup, a rule or a light list is saved. A lost reply was asked for again; a wall
@@ -131,7 +131,7 @@ Two things an upgrade can meet:
   packet arrived in between, the connection was freed twice and the heap stopped the
   node. Seen once on 1k, after a page load. Every version with `web:` can do it.
   **Verified** in QEMU, where the fault was reproduced: 31 of 400 such closes before,
-  none after. **Unverified** on a device.
+  none after. **Hardware-verified** on 1k: 160 such closes and no restart.
 - **`export config` wrote `action: off` without quotes,** which YAML reads as a
   boolean and the schema refuses. An export holding a rule with that action did
   not validate. **Verified** by validating an export from QEMU.

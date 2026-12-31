@@ -149,15 +149,9 @@ closed when the page was left. Close that client and press Back: the page is
 
 ### A browser that closes first
 
-A client that asks and closes its side before the answer made 1k free the connection
-twice, 3 times in 20 on `diag-1k`. Such a close is now cut short. Reproduced and fixed
-in QEMU; see `project_log.md`, 2026-12-31.
-
-1. Send 100 requests for a path the page does not have, each closing its side as soon
-   as it has asked. **Expected:** 100 answers of 404, and no restart.
-2. Load and reload the page, log in, and close the tab with a session open.
-   **Expected:** the shell is free again at once, and a wrong key still says `The
-   device refused that key.`
+Requests that close first no longer restart 1k; see `project_log.md`, 2026-12-31. Left:
+log in and close the tab with the session open. **Expected:** the shell is free again
+at once, and a wrong key still says `The device refused that key.`
 
 ### Couplers followed, and only what moved read back
 
@@ -696,18 +690,6 @@ sitting on its address. Host-tested only.
 3. Reconnect a15 before `restore apply`, and check `discover` finds all
    sixteen where the backup says.
 
-### A coupler press during a walk
-
-1k's couplers have no address and do not hear `quiescent on`. On 2026-12-31 the lamps
-followed one only after a long while during a `discover`. Each request of a walk now
-waits for 23.5 ms of quiet first, which is host-tested only.
-
-1. Run `discover`, and hold a coupler at dim-up, let go and press off, until it ends.
-2. **Expected:** the lamps follow about as they do without a walk. The walk completes
-   with all sixteen, their types, and no note but the one that counts the presses.
-3. Note how long the walk took. It was 49.0 s before. By calculation it is about 54.
-4. If the lamps still lag, `capture` during the walk shows how long a coupler waits.
-
 ### `restore groups`
 
 1k's seven groups make this the bus for it. This is the one restore step that
@@ -1040,7 +1022,7 @@ Read from source; not seen. After `web_linger()` a connection can sit in `TIME_W
 with its socket open. lwIP frees such a connection to make room for a 17th, or after
 120 s, and does not tell the socket, so the `close()` that follows works on freed
 memory. A slot is normally closed within 2 s. It is held longer while a verb runs,
-because nothing serves the slots then, and `discover` takes 49 s on 1k. **Fix:** close
+because nothing serves the slots then, and `discover` takes 55 s on 1k. **Fix:** close
 the lingering slots before a verb is dispatched.
 
 ### P1 — Priority, collisions and the send-twice pair
@@ -1055,7 +1037,7 @@ source off until it ends. On 2k on 2026-11-12:
 - 150 queries back to back delayed two Steinel events by 0.82 s and 0.17 s.
 - Spaced 200 ms apart, the events kept their 3 s marks.
 
-A walk now yields before each request; see Part 1, *A coupler press during a walk*.
+A walk now yields before each request, and 1k's couplers are served during one.
 The integration's own bursts are short and do not.
 
 Still missing:

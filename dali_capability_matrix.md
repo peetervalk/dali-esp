@@ -272,7 +272,7 @@ read back on a bus: SET EVENT SCHEME, on two Steinel instances on 2k on
 | TX declined while another master's frame is unreported | `dali_phy_tx` → `DALI_ERR_BUS_ACTIVE` | `stats` (`TX deferred (RX)`, which counts declined passes) | yes | partial (2k, 2026-11-12: the counter rises with event traffic and the gaps after events hold; no single decline was matched to a frame) | yes |
 | Receiving while the flash is written | `dali_phy.c`, MCPWM capture, the level read from the pin; `dali_phy_rx_survives_flash_write` | every verb | no (hardware) | partial (1k, 2026-12-31: seven walks and coupler presses with nothing malformed; no flash write among them) | yes, but not on an S2, C3 or C2 |
 | Pre-TX idle check from the RX edge stamp | `dali_phy_tx` | every verb | yes | partial (2k, 2026-11-12: `Bus idle fails` 0 through event traffic; the stuck-bus path needs a bench) | yes |
-| Other senders go first during a walk | `dali_sched_set_yield`, `DaliTransport.yield` | `discover`, every other `dali_discovery_scan_ex` walk | yes | no | yes (**Scan**) |
+| Other senders go first during a walk | `dali_sched_set_yield`, `DaliTransport.yield` | `discover`, every other `dali_discovery_scan_ex` walk | yes | yes (1k, 2026-12-31: 25 coupler commands during one walk) | yes (**Scan**) |
 | Send-twice pair sent again when another frame splits it | scheduler `send_twice` | `raw2`, every send-twice verb | yes | no (no device on site can split a pair; needs a bench) | yes |
 | Priority, randomisation, collision detection | none | n/a | no | no | no |
 
