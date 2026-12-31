@@ -733,7 +733,8 @@ static void IRAM_ATTR dali_phy_rx_isr(void *arg)
 /* Diagnostic only; not for dev or main. [0] our own frames, [1] everything else. */
 typedef struct { uint32_t edges, disagree, same_edge, same_pin, late20, late200, close20, close150; int32_t late_max; } DaliDiagRx;
 static volatile DaliDiagRx g_diag_rx[2];
-static volatile uint32_t s_diag_last_t, s_diag_last_cap, s_diag_last_lvl, s_diag_last_pin, s_diag_use_pin;
+static volatile uint32_t s_diag_last_t, s_diag_last_cap, s_diag_last_lvl, s_diag_last_pin;
+static volatile uint32_t s_diag_use_pin = 1u; /* `diag capture` goes back to what 9d1c241 did */
 
 #if DALI_PHY_HAS_CAPTURE
 static bool IRAM_ATTR dali_phy_rx_capture_cb(mcpwm_cap_channel_handle_t channel,

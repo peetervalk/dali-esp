@@ -681,6 +681,10 @@ async def to_code(config):
     # Diagnostic only; not for dev or main. See dali_diag_heap.cpp.
     cg.add_build_flag("-Wl,--wrap=heap_caps_free")
     cg.add_build_flag("-Wl,--wrap=heap_caps_malloc_default")
+    cg.add_build_flag("-Wl,--wrap=tcp_shutdown")
+    cg.add_build_flag("-Wl,--wrap=tcp_close_ext")
+    cg.add_build_flag("-Wl,--wrap=tcp_arg")
+    cg.add_build_flag("-Wl,--wrap=tcp_err")
 
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
