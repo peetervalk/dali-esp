@@ -36,6 +36,22 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-31 (two causes of frames lost to a flash write)
+
+The echo window ends when the TX interrupt ends the frame, which `diag2-1k` had tried
+on 1k, and an edge gets the time the capture unit latched.
+
+- **Host suites: 37/37,** 1,147 cases, eight of them new. Built with Clang (Zig 0.17.1).
+  In one of them a reply whose interrupts run up to 267 us late is malformed by the
+  interrupts' time and decodes by the capture unit's.
+- **Seven breaks of the clock conversion each failed a test,** two of them only once a
+  test was added for each.
+- **Builds:** 1k's YAML on ESPHome 2026.12.3, `dali_test.yaml` on 2026.12.1, and the
+  native firmware on ESP-IDF 6.1.1 for the ESP32 and for the ESP32-C3, which has no
+  capture unit. Every function the capture interrupt reaches is in IRAM.
+
+Not covered: a device. QEMU has no MCPWM.
+
 ### Observed 2026-12-31 on 1k (`58a71c7` and `diag2-1k` at `68fbd34`: a flash write still spoils frames)
 
 The capture interrupt was meant to make a flash write harmless. It does not. 1 kB was

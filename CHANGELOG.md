@@ -122,11 +122,15 @@ Two things an upgrade can meet:
   backup, a rule or a light list is saved. A lost reply was asked for again; a wall
   switch's command was not, and Home Assistant then showed the old state. The
   receive interrupt is now an MCPWM capture channel's, which keeps running through
-  a write.
+  a write. It can run up to 0.27 ms late then, so an edge gets the time the capture
+  unit latched, not the interrupt's.
   - The config dump says `Receives during flash writes: yes`.
   - An ESP32-S2, C3 or C2 has no MCPWM and is as before.
-  - **Hardware-verified** on 1k for ordinary traffic: seven `discover` walks with
-    nothing malformed. **Unverified** during a flash write.
+  - What the device *sends* during a write can still go out misshapen, as in every
+    version, and a lamp may then ignore it.
+  - **Hardware-verified** on 1k for ordinary traffic: ten `discover` walks with
+    nothing malformed. The time of an edge is **host-tested**, and **unverified** on a
+    bus.
 - **A `gpio` binary sensor could stay dead beside the DALI component.** The
   component installed the interrupt service all pins share, and ESPHome refuses one
   that is already there. On a chip with MCPWM it no longer does. **Unverified:** the

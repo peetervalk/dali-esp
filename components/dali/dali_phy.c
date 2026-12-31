@@ -238,6 +238,54 @@ static PhyIdleVerdict phy_idle_verdict(bool     level_idle,
                                                         : PHY_IDLE_UNKNOWN;
 }
 
+#if defined(DALI_HOST_BUILD) || DALI_PHY_HAS_CAPTURE
+/*
+ * How long ago the capture unit saw an edge that its interrupt reports only now.
+ *
+ * Interrupts are held off for a moment when a flash write ends, by up to 0.27 ms
+ * as measured on an ESP32. Stamped with the time of the interrupt, an edge that
+ * late garbles its frame. The capture unit latches its own count at the edge, so
+ * that is the time to use, but its counter starts anywhere.
+ *
+ * Both clocks come from one crystal, so they differ by a constant. No interrupt
+ * comes before its edge, so the constant is the smallest difference seen, and
+ * whatever an edge is above it is how late its interrupt ran. A difference below
+ * the constant, or too far above it to be a late interrupt, replaces it: a
+ * constant learned from a late edge corrects itself at the next prompt one.
+ *
+ * All of it wraps, harmlessly: the constant is a difference modulo 2^32 counts.
+ */
+#define RX_CAPTURE_LATE_MAX_US 1000u
+
+static uint32_t s_rx_cap_ticks_per_us;   /* 0: unknown, so take now as the time */
+static uint32_t s_rx_cap_offset;
+static uint8_t  s_rx_cap_offset_known;
+
+static void rx_capture_clock_start(uint32_t ticks_per_us)
+{
+    s_rx_cap_ticks_per_us = ticks_per_us;
+    s_rx_cap_offset       = 0u;
+    s_rx_cap_offset_known = 0u;
+}
+
+static uint32_t IRAM_ATTR rx_capture_lateness_us(uint32_t now_us, uint32_t cap_value)
+{
+    if (s_rx_cap_ticks_per_us == 0u) {
+        return 0u;
+    }
+    const uint32_t offset = now_us * s_rx_cap_ticks_per_us - cap_value;
+    /* Unsigned, so an offset below the constant is a large number too. */
+    const uint32_t above = offset - s_rx_cap_offset;
+    if (s_rx_cap_offset_known == 0u ||
+        above > RX_CAPTURE_LATE_MAX_US * s_rx_cap_ticks_per_us) {
+        s_rx_cap_offset       = offset;
+        s_rx_cap_offset_known = 1u;
+        return 0u;
+    }
+    return above / s_rx_cap_ticks_per_us;
+}
+#endif
+
 #ifndef DALI_HOST_BUILD
 static bool IRAM_ATTR rx_ts_not_after(uint32_t now_us, uint32_t deadline_us)
 {
@@ -695,13 +743,13 @@ static bool IRAM_ATTR dali_phy_tx_isr(gptimer_handle_t timer,
  * RX edge, from either ISR below: stamp it, and put it in the ring buffer.
  *
  * Runs with the flash cache off, so everything it reaches has to be in IRAM or
- * DRAM. level is the logical bus level after the edge.
+ * DRAM. edge_us is when the edge happened, in esp_timer microseconds, and level
+ * the logical bus level after it.
  * --------------------------------------------------------------------------*/
-static void IRAM_ATTR rx_edge_from_isr(uint32_t level)
+static void IRAM_ATTR rx_edge_from_isr(uint32_t edge_us, uint32_t level)
 {
     /* Quantize the timestamp to 2 us so its low bit can carry the level. */
-    int64_t  ts_raw   = esp_timer_get_time();
-    uint32_t ts_us    = (uint32_t)ts_raw & RX_TS_VALUE_MASK;
+    uint32_t ts_us    = edge_us & RX_TS_VALUE_MASK;
 
     if (s_rx_paused) {
         return;
@@ -735,7 +783,7 @@ static void IRAM_ATTR rx_edge_from_isr(uint32_t level)
 static void IRAM_ATTR dali_phy_rx_isr(void *arg)
 {
     (void)arg;
-    rx_edge_from_isr((uint32_t)rx_bus_level_from_pin());
+    rx_edge_from_isr((uint32_t)esp_timer_get_time(), (uint32_t)rx_bus_level_from_pin());
 }
 
 #if DALI_PHY_HAS_CAPTURE
@@ -744,20 +792,20 @@ static bool IRAM_ATTR dali_phy_rx_capture_cb(mcpwm_cap_channel_handle_t channel,
                                              void *user_ctx)
 {
     (void)channel;
-    (void)edata;
     (void)user_ctx;
     /*
-     * Only that there was an edge is taken from the capture unit.
+     * The time of the edge is the capture unit's, turned into the esp_timer
+     * microseconds that every window downstream compares.
      *
-     * Not its direction: on an ESP32 rev 3.1 with a real bus, cap_edge was wrong
+     * Its direction is not: on an ESP32 rev 3.1 with a real bus, cap_edge was wrong
      * for about 1.7% of edges, and one wrong direction garbles a frame. The pin,
-     * read here, was right for every one of them.
-     *
-     * Nor its time: cap_value is finer than the one rx_edge_from_isr() takes, but
-     * on a clock of its own. Every window downstream compares esp_timer
-     * microseconds.
+     * read here, was right for every one of them. It stays right for an interrupt
+     * that is late by less than half a bit, 417 us, which is when the bus may
+     * change again.
      */
-    rx_edge_from_isr((uint32_t)rx_bus_level_from_pin());
+    const uint32_t now_us  = (uint32_t)esp_timer_get_time();
+    const uint32_t late_us = rx_capture_lateness_us(now_us, edata->cap_value);
+    rx_edge_from_isr(now_us - late_us, (uint32_t)rx_bus_level_from_pin());
     return false;
 }
 
@@ -800,6 +848,14 @@ static esp_err_t rx_capture_start(uint8_t rx_gpio)
         ret = mcpwm_new_capture_channel(s_rx_cap_timer, &channel_cfg, &s_rx_cap_channel);
     }
     if (ret == ESP_OK) {
+        /* The wrap needs a whole number of counts a microsecond, 80 on an ESP32.
+         * Without one, the time of the interrupt has to do. */
+        uint32_t hz = 0u;
+        if (mcpwm_capture_timer_get_resolution(s_rx_cap_timer, &hz) != ESP_OK ||
+            hz % 1000000u != 0u) {
+            hz = 0u;
+        }
+        rx_capture_clock_start(hz / 1000000u);
         ret = mcpwm_capture_channel_register_event_callbacks(s_rx_cap_channel, &cbs, NULL);
     }
     if (ret == ESP_OK) {
@@ -1328,6 +1384,16 @@ DaliError dali_phy_test_feed_rx_edge(uint32_t timestamp_us, uint8_t level)
         s_rx_ring_overflow_generation++;
     }
     return err;
+}
+
+void dali_phy_test_capture_clock_start(uint32_t ticks_per_us)
+{
+    rx_capture_clock_start(ticks_per_us);
+}
+
+uint32_t dali_phy_test_capture_lateness_us(uint32_t now_us, uint32_t cap_value)
+{
+    return rx_capture_lateness_us(now_us, cap_value);
 }
 
 bool dali_phy_test_rx_activity_unreported(uint32_t now_us)

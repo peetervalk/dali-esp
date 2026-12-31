@@ -596,11 +596,17 @@ Protocol and state correctness come before broad new device support.
   `CONFIG_GPIO_CTRL_FUNC_IN_IRAM` and `CONFIG_MCPWM_ISR_CACHE_SAFE`, as the native
   `sdkconfig.defaults` does, so the TX bit clock and the RX edge interrupt keep
   running through flash writes.
-- **RX edges** come from an MCPWM capture channel, group 0, both edges. The time of
-  an edge and the level after it are taken in the interrupt, not from the capture
-  unit. A chip without MCPWM uses the shared GPIO interrupt instead, and so does one
-  whose capture timer is taken. The config dump says which: `Receives during flash
-  writes: yes` or `no`.
+- **RX edges** come from an MCPWM capture channel, group 0, both edges.
+  - The time of an edge is the capture unit's, so an interrupt that runs late does
+    no harm. Its counter is matched to `esp_timer` by the smallest difference seen
+    between the two.
+  - The level after an edge is read from the pin in the interrupt. The capture unit's
+    own direction is not reliable.
+  - A chip without MCPWM uses the shared GPIO interrupt instead, and so does one whose
+    capture timer is taken. The config dump says which: `Receives during flash writes:
+    yes` or `no`.
+- **Our own echo** is ignored until the TX interrupt has ended the frame, and for 2 ms
+  after that. Neither waits for the DALI task, which a flash write can hold for 24 ms.
 
 ## Known Limitations
 
@@ -615,6 +621,9 @@ Facts about the code as it stands. Each has its fix, decision or measurement in
   randomisation within the range, no backoff. Direct-control couplers transmit
   too, so simultaneous traffic remains a risk. *Priority, collisions and the
   send-twice pair*.
+- **A frame sent during a flash write can go out misshapen.** The interrupt that times
+  each half-bit can run 0.25 ms late then. A lamp mostly ignores such a frame. A query
+  is asked again; a command is not. *Sending while the flash is written*.
 - **An ESP32-S2, C3 or C2 can lose a frame that arrives during a flash write**
   (light state, the group map, a backup). *RX on a chip without MCPWM*.
 
