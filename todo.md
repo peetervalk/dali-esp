@@ -149,15 +149,9 @@ closed when the page was left. Close that client and press Back: the page is
 
 ### A browser that closes first
 
-A client that asks and closes its side before the answer made 1k free the connection
-twice, 3 times in 20 on `diag-1k`. Such a close is now cut short. Reproduced and fixed
-in QEMU; see `project_log.md`, 2026-12-31.
-
-1. Send 100 requests for a path the page does not have, each closing its side as soon
-   as it has asked. **Expected:** 100 answers of 404, and no restart.
-2. Load and reload the page, log in, and close the tab with a session open.
-   **Expected:** the shell is free again at once, and a wrong key still says `The
-   device refused that key.`
+Requests that close first no longer restart 1k; see `project_log.md`, 2026-12-31. Left:
+log in and close the tab with the session open. **Expected:** the shell is free again
+at once, and a wrong key still says `The device refused that key.`
 
 ### Couplers followed, and only what moved read back
 
@@ -266,39 +260,20 @@ Run steps 3 and 4 again after rebuilding `web/noble.min.js`.
 
 ### Receiving while the flash is written
 
-RX edges come from an MCPWM capture interrupt, which keeps running through a flash
-write. Ordinary traffic is confirmed on 1k; a write is not. Either node; the counts
-need no other device. Do it on a build without the change too, so there is something
-to compare with.
+A flash write no longer drops a reply as our own echo: seen on 1k with `diag2-1k`. An
+edge now gets the time the capture unit latched, so an interrupt that runs late should
+not garble a frame; that is host-tested only. See `project_log.md`, 2026-12-31.
 
-1. On the new build, connect a log viewer. **Expected:** `Receives during flash
-   writes: yes`. A `no` means the capture channel could not be had, and the boot
-   log says why.
-2. `discover`, `stats`, and a coupler or a Steinel event. **Expected:** as before.
-   `Malformed frames`, `RX glitch drop`, `undecodable` and `ISR overruns` stay at 0
-   on 1k.
-3. For the write itself, add this to the YAML of each build in turn. It writes 1 kB
-   four times a second. Take it out afterwards; it wears the flash.
+`diag2-1k` has the switches and the counters. On the shell, with nothing else going on:
 
-   ```yaml
-   interval:
-     - interval: 250ms
-       then:
-         - lambda: |-
-             struct Junk { uint32_t n[256]; };
-             static Junk junk{};
-             static auto pref = esphome::global_preferences->make_preference<Junk>(0xDA11BE4Cu);
-             for (auto &n : junk.n) n++;
-             pref.save(&junk);
-             esphome::global_preferences->sync();
-   ```
-
-4. `stats`, `discover`, `stats`. Compare how far `RX TX echo drop` and `Malformed
-   frames` moved. The first counts the edges of our own frames as the interrupt
-   sees them, so it falls short by every edge that was masked. **Expected:** the
-   old build falls short of a `discover` without the writes, and has malformed
-   frames. The new one does neither.
-5. Hold a coupler to dim for 10 s on each. **Expected:** the new build logs an `up`
+1. `diag reset`, `diag flash on`, `discover`, `diag flash off`, `stats`, `diag show`,
+   `diag lost`. The writes stop by themselves after ten minutes.
+2. **Expected:** `Malformed frames` and `RX glitch drop` stay at 0, and `diag lost` has
+   no frame with `bad`. `rx late` in a write still shows interrupts more than 104 us
+   late, or the test proved nothing.
+3. A question can still go without an answer, but only where `dev` is 70 or more: that
+   frame was sent out of shape. See *Sending while the flash is written*.
+4. Hold a coupler to dim for 10 s while the writes run. **Expected:** the log has a step
    every 0.2 s with no gap.
 
 ### The GPIO ISR-service conflict
@@ -696,18 +671,6 @@ sitting on its address. Host-tested only.
 3. Reconnect a15 before `restore apply`, and check `discover` finds all
    sixteen where the backup says.
 
-### A coupler press during a walk
-
-1k's couplers have no address and do not hear `quiescent on`. On 2026-12-31 the lamps
-followed one only after a long while during a `discover`. Each request of a walk now
-waits for 23.5 ms of quiet first, which is host-tested only.
-
-1. Run `discover`, and hold a coupler at dim-up, let go and press off, until it ends.
-2. **Expected:** the lamps follow about as they do without a walk. The walk completes
-   with all sixteen, their types, and no note but the one that counts the presses.
-3. Note how long the walk took. It was 49.0 s before. By calculation it is about 54.
-4. If the lamps still lag, `capture` during the walk shows how long a coupler waits.
-
 ### `restore groups`
 
 1k's seven groups make this the bus for it. This is the one restore step that
@@ -1040,7 +1003,7 @@ Read from source; not seen. After `web_linger()` a connection can sit in `TIME_W
 with its socket open. lwIP frees such a connection to make room for a 17th, or after
 120 s, and does not tell the socket, so the `close()` that follows works on freed
 memory. A slot is normally closed within 2 s. It is held longer while a verb runs,
-because nothing serves the slots then, and `discover` takes 49 s on 1k. **Fix:** close
+because nothing serves the slots then, and `discover` takes 55 s on 1k. **Fix:** close
 the lingering slots before a verb is dispatched.
 
 ### P1 — Priority, collisions and the send-twice pair
@@ -1055,7 +1018,7 @@ source off until it ends. On 2k on 2026-11-12:
 - 150 queries back to back delayed two Steinel events by 0.82 s and 0.17 s.
 - Spaced 200 ms apart, the events kept their 3 s marks.
 
-A walk now yields before each request; see Part 1, *A coupler press during a walk*.
+A walk now yields before each request, and 1k's couplers are served during one.
 The integration's own bursts are short and do not.
 
 Still missing:
@@ -1090,6 +1053,30 @@ detection, avoidance and recovery. Its receiver accepts a send-twice pair whose
 stop conditions are up to 94 ms apart, which is looser than the scheduler's own
 bracket.
 
+### P1 — Sending while the flash is written
+
+`dali_phy_tx_isr()` sets the pin every half-bit from a timer interrupt. When a flash
+operation ends, interrupts can be held off for a quarter of a millisecond, and the
+half-bit in progress lasts that much longer. On 1k, with a write four times a second,
+about 40 of 1,400 frames had a half-bit more than 104 us off, which is 25%. A lamp
+mostly ignored them, and one gave a wrong answer once.
+
+- **A query is asked again. A command is not:** a light then does not do what Home
+  Assistant shows.
+- **It is rare in use.** ESPHome writes at most once a minute, and only what changed.
+  About one test write in seven spoiled a frame, on a bus kept busy by a `discover`.
+- **Older than the capture interrupt.** Every version sends this way.
+
+**Fix:** hand the whole frame to the RMT peripheral, which every variant but the C2 and
+C61 has. Its memory holds at least 48 pairs of half-bits and the longest frame needs 27,
+so no interrupt is needed until the end. What hangs on the TX interrupt has to move with
+it: the stamp of the frame's end, the settle window, the notice to the task, and
+`isr_overruns`.
+
+**Until then:** the TX interrupt could note a half-bit that was far off and have the
+scheduler send the frame again. That is wrong for a relative step, such as UP, which a
+lamp may have obeyed the first time.
+
 ### P2 — RX on a chip without MCPWM
 
 The ESP32-S2, C3 and C2 have no MCPWM, and no site runs one. There `dali_phy.c`
@@ -1103,8 +1090,8 @@ still takes RX edges from the shared GPIO ISR service, with both of its faults:
   workaround.
 
 Fixes: install the service after ESPHome's own `setup()`, for the second. RMT
-receive, which every variant has, for both; it hands over whole frames as durations
-once the line has been idle, so the decoder's input would change.
+receive, which the S2 and C3 have and the C2 does not, for both; it hands over whole
+frames as durations once the line has been idle, so the decoder's input would change.
 
 An ESP32 falls back to the same path if something else has the MCPWM capture timer
 of group 0. ESPHome has nothing that does.

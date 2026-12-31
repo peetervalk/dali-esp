@@ -417,6 +417,119 @@ void test_decode_24bit_alternating_55(void)   { assert_round_trip(0x555555u, 24u
 /* ---------------------------------------------------------------------------
  * Main
  * --------------------------------------------------------------------------*/
+/* ---------------------------------------------------------------------------
+ * The time of an edge from the capture unit's count
+ *
+ * The unit counts 80 a microsecond, from anywhere. CAP(us) is its count at a time.
+ * --------------------------------------------------------------------------*/
+#define CAP_START 0xF1234567u
+#define CAP(us)   ((uint32_t)(us) * 80u + CAP_START)
+
+static uint32_t late(uint32_t edge_us, uint32_t by_us)
+{
+    return dali_phy_test_capture_lateness_us(edge_us + by_us, CAP(edge_us));
+}
+
+void test_a_prompt_interrupt_is_not_late(void)
+{
+    dali_phy_test_capture_clock_start(80u);
+    TEST_ASSERT_EQUAL_UINT32(0u, late(1000u, 0u));
+    TEST_ASSERT_EQUAL_UINT32(0u, late(1417u, 0u));
+    TEST_ASSERT_EQUAL_UINT32(0u, late(900000000u, 0u));
+}
+
+void test_a_late_interrupt_is_measured(void)
+{
+    dali_phy_test_capture_clock_start(80u);
+    TEST_ASSERT_EQUAL_UINT32(0u, late(1000u, 0u));
+    TEST_ASSERT_EQUAL_UINT32(267u, late(1417u, 267u));
+    TEST_ASSERT_EQUAL_UINT32(1u, late(1834u, 1u));
+    TEST_ASSERT_EQUAL_UINT32(1000u, late(2251u, 1000u));
+    TEST_ASSERT_EQUAL_UINT32(0u, late(4000u, 0u));
+}
+
+void test_a_first_edge_that_was_late_is_corrected_by_the_next(void)
+{
+    dali_phy_test_capture_clock_start(80u);
+    TEST_ASSERT_EQUAL_UINT32(0u, late(1000u, 200u));   /* cannot be known yet */
+    TEST_ASSERT_EQUAL_UINT32(0u, late(1417u, 0u));     /* sooner: this is the constant */
+    TEST_ASSERT_EQUAL_UINT32(200u, late(1834u, 200u));
+}
+
+void test_lateness_survives_both_clocks_wrapping(void)
+{
+    /* The count wraps every 53.7 s and the microseconds after 71.6 minutes. */
+    dali_phy_test_capture_clock_start(80u);
+    TEST_ASSERT_EQUAL_UINT32(0u, late(1000u, 0u));
+    TEST_ASSERT_EQUAL_UINT32(120u, late(53687091u, 120u));
+    TEST_ASSERT_EQUAL_UINT32(120u, late(0xFFFFFFF0u, 120u));
+    TEST_ASSERT_EQUAL_UINT32(0u, late(50u, 0u));
+    TEST_ASSERT_EQUAL_UINT32(120u, late(500u, 120u));
+}
+
+void test_a_capture_clock_that_jumped_is_learned_again(void)
+{
+    dali_phy_test_capture_clock_start(80u);
+    TEST_ASSERT_EQUAL_UINT32(0u, late(1000u, 0u));
+    /* The unit stood still for 5 ms: every edge now looks 5 ms late. */
+    TEST_ASSERT_EQUAL_UINT32(0u,
+        dali_phy_test_capture_lateness_us(20000u, CAP(15000u)));
+    TEST_ASSERT_EQUAL_UINT32(150u,
+        dali_phy_test_capture_lateness_us(20417u + 150u, CAP(15417u)));
+}
+
+void test_an_unknown_capture_rate_leaves_the_time_alone(void)
+{
+    dali_phy_test_capture_clock_start(0u);
+    TEST_ASSERT_EQUAL_UINT32(0u, dali_phy_test_capture_lateness_us(1000u, 5u));
+    TEST_ASSERT_EQUAL_UINT32(0u, dali_phy_test_capture_lateness_us(9000u, 7u));
+    TEST_ASSERT_EQUAL_UINT32(0u, dali_phy_test_capture_lateness_us(9400u, 7u));
+}
+
+void test_a_first_edge_is_never_late(void)
+{
+    /* Clocks that start 100 us apart look like an interrupt 100 us late. */
+    dali_phy_test_capture_clock_start(80u);
+    TEST_ASSERT_EQUAL_UINT32(0u,
+        dali_phy_test_capture_lateness_us(5000u, (5000u - 100u) * 80u));
+}
+
+/* A reply whose interrupts run up to 0.27 ms late, as at the end of a flash write. */
+static DaliError decode_with_late_interrupts(bool corrected, DaliFrame *out)
+{
+    static const uint16_t by_us[] = { 0u, 3u, 267u, 2u, 90u, 260u, 0u, 180u, 1u, 240u };
+    const DaliFrame sent = { .data = 0x83u, .bit_length = 8u };
+    uint8_t  hb[DALI_TX_HALF_BIT_BUFFER_SIZE];
+    uint32_t iv[DALI_PHY_RXDEBUG_MAX_INTERVALS];
+    const uint8_t hb_len = dali_phy_encode_manchester(&sent, hb, sizeof hb);
+    const uint8_t n = half_bits_to_intervals(hb, hb_len, iv, DALI_PHY_RXDEBUG_MAX_INTERVALS);
+    uint32_t edge_us = 700000u, last_us = 0u;
+
+    dali_phy_test_capture_clock_start(80u);
+    (void)late(1000u, 0u);
+    for (uint8_t i = 0u; i <= n; i++) {
+        const uint32_t now_us = edge_us + by_us[i % 10u];
+        const uint32_t us = corrected
+            ? now_us - dali_phy_test_capture_lateness_us(now_us, CAP(edge_us)) : now_us;
+        const uint32_t next = i < n ? iv[i] : 0u;
+        if (i > 0u) {
+            iv[i - 1u] = us - last_us;
+        }
+        last_us = us;
+        edge_us += next;
+    }
+    return dali_phy_decode_manchester(iv, n, out);
+}
+
+void test_a_frame_with_late_interrupts_decodes(void)
+{
+    DaliFrame frame = {0};
+    TEST_ASSERT_EQUAL(DALI_ERR_MALFORMED, decode_with_late_interrupts(false, &frame));
+    TEST_ASSERT_EQUAL(DALI_OK, decode_with_late_interrupts(true, &frame));
+    TEST_ASSERT_EQUAL_UINT32(0x83u, frame.data);
+    TEST_ASSERT_EQUAL_UINT8(8u, frame.bit_length);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -442,6 +555,15 @@ int main(void)
     RUN_TEST(test_bus_low_past_the_timeout_is_stuck_at_once);
     RUN_TEST(test_a_stamp_older_than_half_the_clock_falls_back_to_polling);
     RUN_TEST(test_decode_lunatone_broadcast_off_capture);
+
+    RUN_TEST(test_a_prompt_interrupt_is_not_late);
+    RUN_TEST(test_a_late_interrupt_is_measured);
+    RUN_TEST(test_a_first_edge_that_was_late_is_corrected_by_the_next);
+    RUN_TEST(test_lateness_survives_both_clocks_wrapping);
+    RUN_TEST(test_a_capture_clock_that_jumped_is_learned_again);
+    RUN_TEST(test_an_unknown_capture_rate_leaves_the_time_alone);
+    RUN_TEST(test_a_first_edge_is_never_late);
+    RUN_TEST(test_a_frame_with_late_interrupts_decodes);
 
     RUN_TEST(test_decode_8bit_all_zeros);
     RUN_TEST(test_decode_8bit_all_ones);

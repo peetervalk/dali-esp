@@ -36,6 +36,88 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2026-12-31 (two causes of frames lost to a flash write)
+
+The echo window ends when the TX interrupt ends the frame, which `diag2-1k` had tried
+on 1k, and an edge gets the time the capture unit latched.
+
+- **Host suites: 37/37,** 1,147 cases, eight of them new. Built with Clang (Zig 0.17.1).
+  In one of them a reply whose interrupts run up to 267 us late is malformed by the
+  interrupts' time and decodes by the capture unit's.
+- **Seven breaks of the clock conversion each failed a test,** two of them only once a
+  test was added for each.
+- **Builds:** 1k's YAML on ESPHome 2026.12.3, `dali_test.yaml` on 2026.12.1, and the
+  native firmware on ESP-IDF 6.1.1 for the ESP32 and for the ESP32-C3, which has no
+  capture unit. Every function the capture interrupt reaches is in IRAM.
+
+Not covered: a device. QEMU has no MCPWM.
+
+### Observed 2026-12-31 on 1k (`58a71c7` and `diag2-1k` at `68fbd34`: a flash write still spoils frames)
+
+The capture interrupt was meant to make a flash write harmless. It does not. 1 kB was
+written four times a second, on ESPHome 2026.12.3.
+
+**`58a71c7`,** with the writes in the YAML, against five walks without them that day:
+
+| | Without | With |
+|---|---:|---:|
+| Walks, and how many listed 16 lamps with their types | 5 of 5 | 1 of 3 |
+| Malformed frames | 0 | 27 |
+| Answers lost, of those that always came without | 0 | 64 of 2,475 |
+
+One walk missed a lamp and one could not read a lamp's type. No answer was read as a
+wrong value.
+
+**`diag2-1k`** is `58a71c7` with a record for each frame, and the writes and two
+candidate fixes on switches. One walk each:
+
+| | Lost | Dropped as echo | Garbled | Question sent out of shape |
+|---|---:|---:|---:|---:|
+| No writes | 1 of 836 | 1 | 0 | 0 |
+| Writes | 33 of 861 | 18 | 7 | 8 |
+| Writes, echo window ended by the TX ISR | 21 of 868 | 0 | 4 | 16 |
+| The same, and a frame held open while edges wait | 15 of 859 | 0 | 5 | 10 |
+
+One loss in the third row has no record. "Out of shape" is a half-bit 70 us or more
+off, in the frame that got no answer.
+
+- **Replies were dropped as our own echo.** The RX interrupt ignored edges until the
+  DALI task had put the PHY back to idle. A write held that task for up to 24 ms, and
+  a reply starts from 5.5 ms. The echo counter shows it: without writes it matched the
+  edges of the frames sent to 1 in 179,704, with them it was 429 over. This is older
+  than the capture interrupt.
+- **Interrupts ran up to 267 us late,** against 52 us without writes. RX edges were
+  stamped that late. The capture unit's own count was not affected, and no two edges
+  were merged into one interrupt.
+- **The TX interrupt ran late too,** so half-bits went out up to 248 us long or short.
+  About 40 frames a walk had one more than 104 us off. A lamp mostly ignored such a
+  question; once one gave another answer than it always does. This is older than the
+  capture interrupt too.
+- **Why interrupts are late** was not measured. ESP-IDF's `xTaskResumeAll()` works
+  through the ticks missed during a flash operation with interrupts off, which fits.
+- **A node does this by itself.** In the walk without test writes the task was held
+  once, for 17 ms, and one answer was lost to the echo window.
+- **The second candidate never had anything to do,** and is dropped.
+
+### Verified on 2026-12-31 on 1k (a browser that closes first, and couplers during a walk; `58a71c7`)
+
+ESPHome 2026.12.3, driven from a PC over the locked web shell. The operator pressed
+the couplers.
+
+- **Closing first:** 160 requests whose client closed as soon as it had asked, all
+  answered with 404. `diag-1k` freed a connection twice in 3 of 20. No restart, then or
+  through about 150 connections ended badly in other ways, and 15 page loads with a
+  login of 15.
+- **Couplers during a walk:** 25 commands, on, dim up, dim down and off to group 5,
+  came during one `discover`. The operator saw "no noticeable problems, maybe a bit
+  slower". Each command started about 13 ms after a reply, in the first gap it was
+  offered. The walk listed 16 lamps with their types and counted the 25.
+- **Ten walks** in all, 55.5 to 56.5 s each, against 49.0 s before a walk yielded. All
+  listed 16 lamps with their types, and nothing was malformed, ignored or dropped.
+
+Not covered: a coupler's off during a walk reaching Home Assistant at once. The light
+was off before the test and after it.
+
 ### Verified locally on 2026-12-31 (a walk that yields the bus)
 
 `dali_sched_set_yield()`, turned on and off by `dali_discovery_scan_ex()` through a new

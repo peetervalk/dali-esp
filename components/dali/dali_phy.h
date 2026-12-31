@@ -211,6 +211,14 @@ DaliError dali_phy_decode_manchester(const uint32_t *intervals,
 DaliError dali_phy_test_feed_rx_edge(uint32_t timestamp_us, uint8_t level);
 
 /*
+ * How late the capture interrupt reports an edge: the time it runs at, against the
+ * count the capture unit latched at the edge. Start the clock first; 0 counts a
+ * microsecond means the rate is unknown.
+ */
+void dali_phy_test_capture_clock_start(uint32_t ticks_per_us);
+uint32_t dali_phy_test_capture_lateness_us(uint32_t now_us, uint32_t cap_value);
+
+/*
  * The check dali_phy_tx() makes before it transmits, at a time the test
  * chooses: are there edges, fed above, that dali_phy_rx_process() has not yet
  * reported and that are younger than DALI_AFTER_FOREIGN_FRAME_GAP_US?

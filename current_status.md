@@ -266,11 +266,11 @@ Protocol and state correctness come before broad new device support.
   that fails prints a line naming `quiescent off all` as the fix.
 - **The event note.** A walk names the events that arrived during it as
   expected traffic on a bus with sensors, not as a timing fault.
-- **Duration.** A walk costs about 0.34 s per empty address and 1.79 s per
-  present gear, so walk length depends on what is on the bus. 2k, with 5 gear
-  and one 4-instance control device, takes about 28.5 s. 1k, with 16 gear,
-  takes about 49 s. These are from before a walk yielded the bus, which adds up
-  to 14 ms to each request that follows a reply.
+- **Duration.** Walk length depends on what is on the bus: on 1k an empty
+  address costs about 0.22 s and a gear 2.8 s. 1k, with 16 gear, takes about
+  55.5 s. 2k, with 5 gear and one 4-instance control device, took about 28.5 s
+  before a walk yielded the bus, which adds up to 14 ms to each request that
+  follows a reply.
 
 ### Commissioning
 
@@ -596,11 +596,17 @@ Protocol and state correctness come before broad new device support.
   `CONFIG_GPIO_CTRL_FUNC_IN_IRAM` and `CONFIG_MCPWM_ISR_CACHE_SAFE`, as the native
   `sdkconfig.defaults` does, so the TX bit clock and the RX edge interrupt keep
   running through flash writes.
-- **RX edges** come from an MCPWM capture channel, group 0, both edges. The time of
-  an edge and the level after it are taken in the interrupt, not from the capture
-  unit. A chip without MCPWM uses the shared GPIO interrupt instead, and so does one
-  whose capture timer is taken. The config dump says which: `Receives during flash
-  writes: yes` or `no`.
+- **RX edges** come from an MCPWM capture channel, group 0, both edges.
+  - The time of an edge is the capture unit's, so an interrupt that runs late does
+    no harm. Its counter is matched to `esp_timer` by the smallest difference seen
+    between the two.
+  - The level after an edge is read from the pin in the interrupt. The capture unit's
+    own direction is not reliable.
+  - A chip without MCPWM uses the shared GPIO interrupt instead, and so does one whose
+    capture timer is taken. The config dump says which: `Receives during flash writes:
+    yes` or `no`.
+- **Our own echo** is ignored until the TX interrupt has ended the frame, and for 2 ms
+  after that. Neither waits for the DALI task, which a flash write can hold for 24 ms.
 
 ## Known Limitations
 
@@ -615,6 +621,9 @@ Facts about the code as it stands. Each has its fix, decision or measurement in
   randomisation within the range, no backoff. Direct-control couplers transmit
   too, so simultaneous traffic remains a risk. *Priority, collisions and the
   send-twice pair*.
+- **A frame sent during a flash write can go out misshapen.** The interrupt that times
+  each half-bit can run 0.25 ms late then. A lamp mostly ignores such a frame. A query
+  is asked again; a command is not. *Sending while the flash is written*.
 - **An ESP32-S2, C3 or C2 can lose a frame that arrives during a flash write**
   (light state, the group map, a backup). *RX on a chip without MCPWM*.
 
