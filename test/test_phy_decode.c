@@ -332,6 +332,50 @@ void test_phy_reset_forgets_unreported_activity(void)
 }
 
 /* ---------------------------------------------------------------------------
+ * The settle window after our own frame
+ *
+ * Nothing answers a command, so the end of its window stays armed until another
+ * master speaks, however long that takes.
+ * --------------------------------------------------------------------------*/
+
+#define MINUTES_US(m) ((uint32_t)((uint64_t)(m) * 60000000u))
+
+void test_settle_window_covers_the_echo_and_no_more(void)
+{
+    const uint32_t done_us  = 5000000u;
+    const uint32_t until_us = done_us + DALI_SETTLE_MS * 1000u;
+
+    TEST_ASSERT_TRUE(dali_phy_test_settle_covers(done_us, until_us));
+    TEST_ASSERT_TRUE(dali_phy_test_settle_covers(until_us, until_us));
+    TEST_ASSERT_FALSE(dali_phy_test_settle_covers(until_us + 2u, until_us));
+    /* An edge of the echo whose interrupt ran late is stamped before the end. */
+    TEST_ASSERT_TRUE(dali_phy_test_settle_covers(done_us - 270u, until_us));
+}
+
+void test_settle_window_stays_shut_however_long_the_bus_was_quiet(void)
+{
+    const uint32_t until_us = 5000000u;
+
+    /* 1k, 2027-01-01: from 35.8 to 71.6 minutes after a command, and again from
+     * 107.4, every press of a wall switch was dropped as our echo. */
+    for (uint32_t minute = 1u; minute <= 300u; minute++) {
+        TEST_ASSERT_FALSE_MESSAGE(
+            dali_phy_test_settle_covers(until_us + MINUTES_US(minute), until_us),
+            "a wall switch was taken for our own echo");
+    }
+}
+
+void test_settle_window_holds_across_the_clock_wrapping(void)
+{
+    const uint32_t done_us  = 0xFFFFFC18u;   /* 1 ms before the wrap */
+    const uint32_t until_us = done_us + DALI_SETTLE_MS * 1000u;
+
+    TEST_ASSERT_TRUE(dali_phy_test_settle_covers(done_us + 500u, until_us));
+    TEST_ASSERT_TRUE(dali_phy_test_settle_covers(done_us + 1500u, until_us));
+    TEST_ASSERT_FALSE(dali_phy_test_settle_covers(done_us + 2002u, until_us));
+}
+
+/* ---------------------------------------------------------------------------
  * The pre-TX idle check, read from the last RX edge instead of polled
  * --------------------------------------------------------------------------*/
 
@@ -550,6 +594,9 @@ int main(void)
     RUN_TEST(test_dropped_glitch_does_not_hold_tx);
     RUN_TEST(test_edge_stamped_after_now_counts_as_recent);
     RUN_TEST(test_phy_reset_forgets_unreported_activity);
+    RUN_TEST(test_settle_window_covers_the_echo_and_no_more);
+    RUN_TEST(test_settle_window_stays_shut_however_long_the_bus_was_quiet);
+    RUN_TEST(test_settle_window_holds_across_the_clock_wrapping);
     RUN_TEST(test_idle_bus_with_no_recent_edge_is_ready_at_once);
     RUN_TEST(test_idle_bus_with_a_recent_edge_is_polled);
     RUN_TEST(test_bus_low_past_the_timeout_is_stuck_at_once);

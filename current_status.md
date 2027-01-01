@@ -607,6 +607,7 @@ Protocol and state correctness come before broad new device support.
     yes` or `no`.
 - **Our own echo** is ignored until the TX interrupt has ended the frame, and for 2 ms
   after that. Neither waits for the DALI task, which a flash write can hold for 24 ms.
+  The 2 ms end by the clock, whether or not anything is heard after them.
 
 ## Known Limitations
 

@@ -226,6 +226,12 @@ uint32_t dali_phy_test_capture_lateness_us(uint32_t now_us, uint32_t cap_value);
 bool dali_phy_test_rx_activity_unreported(uint32_t now_us);
 
 /*
+ * Does the RX interrupt take an edge for what is left of our own echo? until_us is
+ * the end of the settle window, however long ago that was.
+ */
+bool dali_phy_test_settle_covers(uint32_t edge_us, uint32_t until_us);
+
+/*
  * The pre-TX idle check's verdict from the bus level now and the RX ISR's last
  * edge: transmit at once, the bus is stuck, or poll as before.
  */

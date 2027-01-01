@@ -107,6 +107,17 @@ Two things an upgrade can meet:
 
 ### Fixed
 
+- **Home Assistant could stop following the wall switches for half an hour at a
+  time.** What arrives in the 2 ms after our own frame is ignored as its echo. Only
+  a later edge ended that, and nothing answers a command, so on a quiet bus it stayed
+  armed until the clock it is compared with had gone half way round. From 35.8 to
+  71.6 minutes after a command, and every other 35.8 minutes from there, everything
+  another master sent was dropped, and counted in `RX settle drop`. Any frame heard in
+  between ended it, a lamp's answer to a query included, so a node that polls a sensor
+  or has a `poll_interval` was not affected. Every version does this. Seen on 1k, where
+  lights stayed on in Home Assistant after a wall switch had turned them off.
+  **Host-tested:** the window, at every minute for five hours and across the clock's
+  wrap. **Unverified** on a bus.
 - **A wall switch did next to nothing during a `discover`.** Couplers wait for a quiet
   bus, and a walk asked its next question sooner than any of them may start. Each
   request of a walk now waits until the bus has been quiet for 23.5 ms, for 100 ms at

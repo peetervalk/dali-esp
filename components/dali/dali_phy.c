@@ -106,7 +106,6 @@ static volatile DaliPhyTxState s_tx_state;
 static volatile uint8_t        s_tx_tick_count; /* counts 0..3 per half-bit  */
 
 #define RX_TS_VALUE_MASK 0xFFFFFFFEu
-#define RX_TS_HALF_RANGE 0x80000000u
 
 static volatile uint8_t  s_rx_settle_suppression_active;
 static volatile uint32_t s_rx_suppress_until_us;
@@ -286,19 +285,34 @@ static uint32_t IRAM_ATTR rx_capture_lateness_us(uint32_t now_us, uint32_t cap_v
 }
 #endif
 
-#ifndef DALI_HOST_BUILD
-static bool IRAM_ATTR rx_ts_not_after(uint32_t now_us, uint32_t deadline_us)
+/*
+ * Is an edge inside the DALI_SETTLE_MS after our own frame, or before its end?
+ *
+ * Only an edge disarms the window, and nothing answers a command, so until_us can
+ * be hours old when it is asked about. It must not pass for one still to come
+ * then. Comparing by half the range of the clock did just that from 35.8 to 71.6
+ * minutes after a command, and every other 35.8 minutes from there: whatever
+ * another master sent was dropped as our own echo, until an edge fell outside.
+ *
+ * So until_us counts only while it is as near as an armed window can be: the
+ * window, and the most an interrupt is late, for an edge the capture unit stamped
+ * before the window opened. What is left is 3 ms in every 71.6 minutes.
+ */
+#define RX_SETTLE_AHEAD_MAX_US ((uint32_t)DALI_SETTLE_MS * 1000u + 1000u)
+
+static bool IRAM_ATTR rx_settle_window_covers(uint32_t edge_us, uint32_t until_us)
 {
-    return (deadline_us - now_us) < RX_TS_HALF_RANGE;
+    return (until_us - edge_us) <= RX_SETTLE_AHEAD_MAX_US;
 }
 
-static bool IRAM_ATTR rx_settle_suppression_active(uint32_t now_us)
+#ifndef DALI_HOST_BUILD
+static bool IRAM_ATTR rx_settle_suppression_active(uint32_t edge_us)
 {
     if (!s_rx_settle_suppression_active) {
         return false;
     }
 
-    if (rx_ts_not_after(now_us, s_rx_suppress_until_us)) {
+    if (rx_settle_window_covers(edge_us, s_rx_suppress_until_us)) {
         return true;
     }
 
@@ -1399,6 +1413,11 @@ uint32_t dali_phy_test_capture_lateness_us(uint32_t now_us, uint32_t cap_value)
 bool dali_phy_test_rx_activity_unreported(uint32_t now_us)
 {
     return rx_activity_unreported(now_us);
+}
+
+bool dali_phy_test_settle_covers(uint32_t edge_us, uint32_t until_us)
+{
+    return rx_settle_window_covers(edge_us, until_us);
 }
 
 int dali_phy_test_idle_verdict(bool level_idle, uint32_t now_us,
