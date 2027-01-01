@@ -193,6 +193,7 @@ void DaliLightOutput::pump_write_() {
 void DaliLightOutput::setup_state(light::LightState *state) {
   state_ = state;
   state->set_default_transition_length(0);
+  state->add_remote_values_listener(this);
   clear_unused_color_fields_(state->remote_values);
   clear_unused_color_fields_(state->current_values);
   suppress_initial_write_ = true;
@@ -228,6 +229,12 @@ void DaliLightOutput::setup_state(light::LightState *state) {
  * when the echo was tied to the refresh generation, that refresh made the
  * echo unrecognizable and the reading went out as a command.
  *
+ * A new command is always sent, whatever this light believes the gear is doing.
+ * The belief can be wrong, when a frame of a wall switch was missed, and a command
+ * suppressed against it does nothing: "on" to a lamp wrongly shown as on left it
+ * dark, and only "off" and then "on" got through. What is suppressed is the same
+ * command written again, which ESPHome does on every loop of a transition.
+ *
  * There is deliberately no time window. The previous ten-second startup
  * suppression discarded every command in the first ten seconds after boot,
  * including ones a person had just issued.
@@ -241,6 +248,8 @@ void DaliLightOutput::write_state(light::LightState *state) {
   if (comp_ == nullptr) return;
 
   const auto &target = state->remote_values;
+  const bool new_command = new_command_;
+  new_command_ = false;
   float brightness = target.get_state() * target.get_brightness();
   /* Any non-zero brightness is on. The dimmest arc power level still emits
    * 0.1 %, well under the 1/254 a linear reading treated as the floor, and OFF
@@ -260,6 +269,8 @@ void DaliLightOutput::write_state(light::LightState *state) {
   if (dali_light_echo_take(&echo_, desired_is_on, brightness)) {
     return;  // state came from the bus — do not send it back
   }
+
+  if (new_command) dali_light_write_invalidate(&write_);
 
   /* Record the desired state itself rather than relying on LightState: a
    * bus-state publication can overwrite remote_values before this is sent. */
@@ -354,7 +365,9 @@ void DaliLightOutput::apply_bus_state() {
   call.set_transition_length(0);
   clear_unused_color_fields_(state_->remote_values);
   clear_unused_color_fields_(state_->current_values);
+  applying_bus_state_ = true;
   call.perform();
+  applying_bus_state_ = false;
 }
 
 }  // namespace dali

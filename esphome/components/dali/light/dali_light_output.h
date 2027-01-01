@@ -21,7 +21,9 @@ extern "C" {
 namespace esphome {
 namespace dali {
 
-class DaliLightOutput : public light::LightOutput, public DaliBusLight {
+class DaliLightOutput : public light::LightOutput,
+                        public light::LightRemoteValuesListener,
+                        public DaliBusLight {
  public:
   // Called from __init__.py codegen — registers self with the bus component.
   void set_dali_component(DaliComponent *comp);
@@ -53,6 +55,12 @@ class DaliLightOutput : public light::LightOutput, public DaliBusLight {
 
   void setup_state(light::LightState *state) override;
   void write_state(light::LightState *state) override;
+
+  // ESPHome calls this once for each call made on the light, and write_state()
+  // afterwards: once, or on every loop of a transition.
+  void on_light_remote_values_update() override {
+    if (!applying_bus_state_) new_command_ = true;
+  }
 
   // DaliBusLight interface — the DALI task writes, the loop task drains.
   void mark_state_from_bus(bool is_on, uint8_t level) override;
@@ -145,6 +153,12 @@ class DaliLightOutput : public light::LightOutput, public DaliBusLight {
   // call could consume, and still recognized if a refresh lands first.
   bool              suppress_initial_write_{true};
   DaliLightEcho     echo_{};
+
+  // Loop task only — tells a new command from ESPHome writing the same one
+  // again, which it does on every loop of a transition. The bus readings that
+  // apply_bus_state() pushes go through the same listener and are not commands.
+  bool              new_command_{false};
+  bool              applying_bus_state_{false};
   light::LightState *state_{nullptr};
 
   static void clear_unused_color_fields_(light::LightColorValues &values);

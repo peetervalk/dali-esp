@@ -494,8 +494,10 @@ Protocol and state correctness come before broad new device support.
   - A clear retires the integration's entry. The gear keeps its groups and
     still follows group and broadcast commands.
 - **Writes.**
-  - A light suppresses a redundant command only against state a scheduler
-    completion confirmed, never against an enqueue.
+  - A new command is always sent, whatever state the light is believed to be in. Only
+    the same command written again is suppressed, which ESPHome does on every loop of
+    a transition, and only once a scheduler completion has confirmed it, never on an
+    enqueue. ESPHome's remote-values listener tells the two apart.
   - A rejected enqueue keeps the target and retries. A failed transmission
     invalidates the cache and re-arms one bounded retry.
   - One command per light is in flight at a time. "Confirmed" means

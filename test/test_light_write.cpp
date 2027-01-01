@@ -259,6 +259,43 @@ void test_invalidate_drops_the_cache_only(void) {
   TEST_ASSERT_EQUAL_UINT8(60u, level);
 }
 
+/* ── A new command against a belief that is wrong ────────────────────────── */
+
+/* 1k, 2027-01-01. A wall switch's OFF was missed, so the light believed 254 and
+ * the lamp was dark. Home Assistant's 100 % was suppressed as redundant.
+ * DaliLightOutput::write_state() drops the belief for each new command. */
+void test_new_command_is_sent_to_a_lamp_wrongly_believed_on(void) {
+  DaliLightWrite w{};
+  uint8_t level = 0u;
+
+  dali_light_write_observe(&w, true, 254u);
+
+  dali_light_write_invalidate(&w);
+  dali_light_write_request(&w, true, 254u);
+  TEST_ASSERT_EQUAL(DALI_LIGHT_WRITE_SEND_LEVEL, dali_light_write_next(&w, &level));
+  TEST_ASSERT_EQUAL_UINT8(254u, level);
+}
+
+/* ESPHome writes the target again on every loop of a transition. Those writes are
+ * not new commands, and one frame has to do for all of them. */
+void test_transition_sends_its_target_once(void) {
+  DaliLightWrite w{};
+  uint8_t frames = 0u;
+
+  dali_light_write_observe(&w, true, 254u);
+  for (uint16_t loop = 0u; loop < 200u; loop++) {
+    uint8_t level = 0u;
+    if (loop == 3u) dali_light_write_confirm(&w, true);
+    if (loop == 0u) dali_light_write_invalidate(&w);
+    dali_light_write_request(&w, true, 254u);
+    if (dali_light_write_next(&w, &level) == DALI_LIGHT_WRITE_SEND_LEVEL) {
+      frames++;
+      dali_light_write_sent(&w, true);
+    }
+  }
+  TEST_ASSERT_EQUAL_UINT8(1u, frames);
+}
+
 /* ── Argument handling ───────────────────────────────────────────────────── */
 
 void test_null_state_is_rejected_everywhere(void) {
@@ -302,6 +339,8 @@ int main(void) {
   RUN_TEST(test_observed_state_suppresses_a_matching_command);
   RUN_TEST(test_observation_is_ignored_while_a_command_is_in_flight);
   RUN_TEST(test_invalidate_drops_the_cache_only);
+  RUN_TEST(test_new_command_is_sent_to_a_lamp_wrongly_believed_on);
+  RUN_TEST(test_transition_sends_its_target_once);
   RUN_TEST(test_null_state_is_rejected_everywhere);
   RUN_TEST(test_confirm_without_an_in_flight_command_is_a_noop);
 

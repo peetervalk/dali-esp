@@ -52,7 +52,7 @@ Two things an upgrade can meet:
     clash.
   - `export lights` prints the list as JSON, and `export config` includes the
     lights as YAML.
-  - 352 B of static RAM a spare. A build without `spares:` has none of it.
+  - 360 B of static RAM a spare. A build without `spares:` has none of it.
   - **Host-tested:** names, options, the list and its stored form.
     **Unverified** on a bus or in Home Assistant: in QEMU, Home Assistant's
     client library saw the lights, and commands to them went to their targets.
@@ -118,6 +118,12 @@ Two things an upgrade can meet:
   lights stayed on in Home Assistant after a wall switch had turned them off.
   **Host-tested:** the window, at every minute for five hours and across the clock's
   wrap. **Unverified** on a bus.
+- **A command from Home Assistant to a lamp it showed wrongly did nothing.** With a
+  lamp off and shown as on at 100 %, setting 100 % was held back as redundant, and only
+  off and then on lit it. A new command is now always sent. What is still held back is
+  the same command written again, which ESPHome does on every loop of a transition.
+  **Host-tested:** the rule for what is sent. **Unverified** on a bus: that ESPHome
+  tells the two apart.
 - **A wall switch did next to nothing during a `discover`.** Couplers wait for a quiet
   bus, and a walk asked its next question sooner than any of them may start. Each
   request of a walk now waits until the bus has been quiet for 23.5 ms, for 100 ms at
