@@ -97,6 +97,9 @@ Two things an upgrade can meet:
     complete scan has verified is still read.
   - The start, a scan, **Refresh State** and `poll_interval` read every light, as
     before.
+  - A light that shows the wrong state is therefore no longer put right by a command
+    to another one. `poll_interval: 300` does that, for about 0.2 s of bus time a
+    light every 5 minutes. The default is still 0, no poll.
   - **Hardware-verified** on 1k for one group dimmed by a coupler: one light of
     seven was read. Lights that share gear are **host-tested** only.
 - **ESPHome 2026.9.0 or newer is required.** An older one is refused with a

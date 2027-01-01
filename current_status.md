@@ -681,6 +681,10 @@ Facts about the code as it stands. Each has its fix, decision or measurement in
 
 **Home Assistant**
 
+- **A light holds its last state when a wall switch's command is missed,** until
+  something reads it: a command that reaches it and leaves its level unknown, a scan,
+  **Refresh State**, or `poll_interval`, which is 0 unless set. *Whether lights are
+  polled by default*.
 - **An input sensor holds its last value** when its device stops answering.
   Nothing marks it stale. *What an input sensor shows when its device stops
   answering*.

@@ -36,6 +36,64 @@ supersedes.
 
 # Verification history
 
+### Verified locally on 2027-01-01 (the echo window ends, and a new command is always sent)
+
+Two fixes for what the entry below found, on top of `2274486`.
+
+- **Host suites: 37/37,** 1,152 cases, five of them new. Built with Clang (Zig 0.17.1),
+  with the three Clang-only warnings in `test_discovery.c` and `test_web.c` as before.
+- **Two breaks of the echo window each failed a test.** With the old comparison back, the
+  one that asks at every minute for five hours fails. Without the allowance for an
+  interrupt that runs late, the one for the echo itself does.
+- **The other comparisons with our last transmission** were read for the same fault. The
+  two in the scheduler that wrap the same way do no harm: one labels trace lines, and the
+  other is asked only between the halves of a send-twice pair.
+- **Dropping the suppression altogether would have been wrong.** ESPHome's `LightState`
+  calls `write_state()` on every loop of a transition, with the same target.
+- **Builds,** with no warning from this project's code: 1k's YAML with
+  `poll_interval: 300` on ESPHome 2026.12.3, `dali_test.yaml` on 2026.12.1 and on
+  2026.9.0, the oldest supported, and the native firmware on ESP-IDF 6.1.1.
+  `dali_test.yaml` links at 148,855 B of static RAM, and a light takes 8 B more than it
+  did. The changed check is in IRAM, inside the edge interrupt.
+
+Not covered: a device. No host suite reaches `DaliLightOutput`, so that the listener
+tells a new command from a transition's repeats is read from ESPHome's source, in
+2026.12.1. `dali_test_locked.yaml` and `dali_test_psram.yaml` were not built: neither the
+shell nor an atomic changed.
+
+### Observed 2027-01-01 on 1k (deaf to the wall switches for half an hour at a time)
+
+The operator found g2 off and shown as on at 100 % in Home Assistant, and had seen the
+like the evening before. 1k ran the `dev` of 2026-12-31 19:48, which by the time is
+`2274486`, on ESPHome 2026.12.3, with no rules and no `poll_interval`. Read over the web
+shell, with the operator's key, and from Home Assistant's history. Nothing was switched.
+
+- **The lamps were off.** a4, a8, a9 and a12, all of g2, answered QUERY ACTUAL LEVEL
+  with 0.
+- **Reception was sound, but for one counter.** 18 frames routed since the start, and
+  0 malformed, ignored, overflowed or dropped from the queue. `RX settle drop` stood at
+  242. It was 0 after three walks on 2026-12-31. A coupler's command has 26 to 32
+  edges, so 242 is about eight of them.
+- **The cause, read from the code.** The 2 ms after our own frame are armed by the TX
+  interrupt and disarmed only by an edge that falls outside them. Whether one does was
+  decided by half the range of the 32-bit microsecond clock. A query's answer disarms
+  them at once. Nothing answers a command, and if nothing else is heard for 35.8 minutes
+  the end of the window looks like one still to come, until 71.6. Then it is right for
+  35.8 minutes, then wrong again. The code is from `f3f5c43`, 2026-06-06.
+- **The times fit.** Home Assistant last sent g2 a command at 00:33:03, so 1k was deaf
+  from 01:09 to 01:45 and from 02:20 to 02:56. The couplers' offs of 03:15:30, for g6,
+  g7, g3 and g4, came in a stretch where it could hear, and were followed. So was the
+  one of 00:12:01, 219 minutes after the command before it. The press that turned g2 off
+  left no trace, so its time is not known.
+- **The evening before is the same fault.** g2 was shown on at 00:32:56, when the
+  operator set it to 99 % and then to 100 %, and then had to turn it off and on. The
+  command before those was of 20:32:47.
+- **Why only off and then on worked.** 1k believed g2 to be at 254, and held back a
+  command for 254 as redundant.
+- **Why it shows now.** Until `73b06e8` every dim, scene and RECALL MAX read all seven
+  lights, which put a wrong one right. Since then only the lights that command reached
+  are read. 2k polls its sensor every 10 s, and each answer disarms the window.
+
 ### Verified on 2026-12-31 on 1k (receiving while the flash is written; `diag2-1k` at `39060de`)
 
 `c1042fe` with the counters and switches of `diag2-1k`, on ESPHome 2026.12.3. One

@@ -169,6 +169,23 @@ gear, with the logger at DEBUG.
 4. Press a coupler during `discover`. **Expected:** an off shows in Home Assistant
    at once. A dim or an on shows after the walk.
 
+### Wall switches after a quiet half hour, and commands to a lamp shown wrongly
+
+Both faults were seen on 1k; see `project_log.md`, 2027-01-01. The first needs a
+build without `poll_interval`, which hides it. On 1k, take the line out for the test.
+
+1. Note `RX settle drop` in `stats`. Turn a light on from Home Assistant, then leave
+   every switch, and Home Assistant's lights, alone for 40 minutes. Do not type a
+   `query` either: an answer hides the fault.
+2. Press that light's wall switch off. **Expected:** Home Assistant shows it off at
+   once, and `RX settle drop` has not moved. Before the fix it rose by about 30 a
+   frame, and the light stayed on.
+3. With the light on at 100 % in Home Assistant, type `off gN` for it in the shell.
+   Home Assistant still shows it on, because nobody follows our own frames. Set it to
+   100 % there. **Expected:** the lamp lights, and the log has one `tx level`.
+4. Call `light.turn_on` with `transition: 3`. **Expected:** one `tx level`, not a
+   stream of them.
+
 ### Lights set up on the device
 
 `spares:`, `light` and the page's **Lights** view have run in QEMU only, against
@@ -192,7 +209,7 @@ entry.
    **Expected:** the YAML's is in Home Assistant, the page shows the other as not
    in Home Assistant and why, and the boot log has it as an error.
 7. Watch `Heap free (internal)` with `spares: 4` and with `spares: 16`, no light
-   set up. The static cost is 352 B a spare; the heap cost is not known.
+   set up. The static cost is 360 B a spare; the heap cost is not known.
 
 ### Dispatch rules set on the device
 
@@ -1340,6 +1357,13 @@ VARIABLE (`0x5F`), with unit and quantity tables in python-dali.
 
 ## Decide
 
+### Whether lights are polled by default
+
+`poll_interval` is 0 unless set, so a light whose wall switch was missed once stays
+wrong until something reads it. Until dims read back only the lights they reached, any
+dim put every light right. 1k now sets 300: about 0.2 s of bus time a light, every 5
+minutes. Decide whether that should be the default, or only the starter's setting.
+
 ### What an input sensor shows when its device stops answering
 
 Today a sensor holds its last value indefinitely. `DaliInputSensor` publishes
@@ -1512,9 +1536,9 @@ is a client of shell verbs and implements none itself.
 - **`export config` stays the backup.** It reads live state, so it lists
   configured spares unchanged. ESPHome's `store_yaml` cannot see them.
 
-**Cost, measured:** 352 B of static RAM per spare light: 148 B of `LightState`,
-116 B of `DaliLightOutput`, two 40 B records and two pointers. Sixteen take about
-5.6 kB. `MAX_LIGHT_ENTITIES` is 32, and the YAML refuses more lights and spares
+**Cost, measured:** 360 B of static RAM per spare light: 148 B of `LightState`,
+124 B of `DaliLightOutput`, two 40 B records and two pointers. Sixteen take about
+5.8 kB. `MAX_LIGHT_ENTITIES` is 32, and the YAML refuses more lights and spares
 than that together; see *P1 — Entity limits fail silently*.
 
 ### Order of work
